@@ -102,6 +102,16 @@ def texto_tonalidad(cancion, semitonos=0, notacion='original'):
         return signo
 
 
+@register.simple_tag
+def acordes_con_figuras(cancion, semitonos=0, notacion='original'):
+    """
+    Retorna los acordes únicos de una canción con sus metadatos musicales
+    (root, mod, bass, notacion, es_personalizada, tiene_diagrama).
+    """
+    from apps.canciones.diagramas import extraer_acordes_con_figuras
+    return extraer_acordes_con_figuras(cancion, semitonos=semitonos, notacion=notacion)
+
+
 @register.filter(name='solo_letra')
 def solo_letra(contenido):
     """

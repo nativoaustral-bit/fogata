@@ -40,6 +40,40 @@
     </p>
   </div>
 
+  <!-- Figuras de acordes personalizadas para esta canción -->
+  {% acordes_con_figuras cancion as acordes_figuras %}
+  {% if acordes_figuras %}
+  <div class="card" style="margin-bottom: 20px;">
+    <h3 style="font-size: 1rem; font-weight: 700; color: #ffffff; margin: 0 0 6px 0;">
+      🎸 Figuras de acordes de esta canción
+    </h3>
+    <p style="margin: 0 0 8px 0; font-size: 0.85rem; color: var(--text-muted);">
+      Toca un acorde para ver, crear o editar su digitación exclusivamente para esta canción.
+    </p>
+    <div class="acordes-chips-list" aria-label="Editar figuras de acordes">
+      {% for ac in acordes_figuras %}
+        <a href="{% url 'canciones:ver_diagrama' %}?root={{ ac.root }}&mod={{ ac.mod|urlencode }}&bass={{ ac.bass }}&notacion={{ ac.notacion }}&cancion_id={{ cancion.pk }}"
+           class="acorde-chip-btn{% if ac.es_personalizada %} es-personalizada{% endif %}"
+           data-acorde-trigger="1"
+           data-root="{{ ac.root }}"
+           data-mod="{{ ac.mod }}"
+           data-mod-norm="{{ ac.mod_norm }}"
+           data-bass="{{ ac.bass }}"
+           data-notacion="{{ ac.notacion }}"
+           data-cancion-id="{{ cancion.pk }}"
+           title="Ver o editar figura de {{ ac.nombre }}">
+          <span>{{ ac.nombre }}</span>
+          {% if ac.es_personalizada %}
+            <span class="acorde-chip-dot" title="Figura personalizada para esta canción"></span>
+          {% elif not ac.tiene_diagrama %}
+            <span class="acorde-chip-missing" title="Sin figura aún — tocar para crear">+</span>
+          {% endif %}
+        </a>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
   <!-- Contenedor de la canción con acordes interactivos -->
   <div class="card" style="margin-bottom: 30px; padding: 20px 16px;">
     <div class="letra-acordes-wrapper" style="overflow-x: auto;">
@@ -145,4 +179,5 @@
     </div>
   </div>
 </div>
+{% include 'canciones/_modal_diagrama.html' %}
 {% endblock %}

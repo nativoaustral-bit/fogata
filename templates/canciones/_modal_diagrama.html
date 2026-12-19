@@ -1,30 +1,112 @@
-<!-- Modal de Diagrama de Acorde (Fase 4) -->
+<!-- Modal de Diagrama de Acorde y Editor Visual por Canción -->
 <div id="modal-diagrama-acorde" class="modal-diagrama-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="modal-diagrama-titulo">
-  <div class="modal-diagrama-box">
+  <div class="modal-diagrama-box" id="modal-diagrama-box">
     <div class="modal-diagrama-header">
-      <h3 id="modal-diagrama-titulo" class="modal-diagrama-title">Diagrama de Acorde</h3>
+      <div class="modal-diagrama-title-wrap">
+        <h3 id="modal-diagrama-titulo" class="modal-diagrama-title">Diagrama de Acorde</h3>
+        <span id="modal-diagrama-badge-personalizada" class="diagrama-badge-custom" style="display: none;">
+          Personalizada
+        </span>
+      </div>
       <button type="button" id="btn-cerrar-diagrama" class="modal-diagrama-close" aria-label="Cerrar ventana de acorde">&times;</button>
     </div>
-    
-    <div class="modal-diagrama-body">
-      <!-- Advertencia si la afinación no es estándar (Criterio 5) -->
-      <div id="modal-diagrama-alerta" class="diagrama-alerta-afinacion" style="display: none;">
-        ⚠️ Diagrama basado en afinación estándar EADGBE.
+
+    <!-- Vista de visualización del diagrama -->
+    <div id="modal-diagrama-vista">
+      <div class="modal-diagrama-body">
+        <!-- Advertencia si la afinación no es estándar (Criterio 5) -->
+        <div id="modal-diagrama-alerta" class="diagrama-alerta-afinacion" style="display: none;">
+          ⚠️ Diagrama basado en afinación estándar EADGBE.
+        </div>
+
+        <!-- Aviso discreto cuando hay transposición temporal activa -->
+        <div id="modal-diagrama-nota-transposicion" class="diagrama-nota-info" style="display: none;">
+          Transposición temporal activa: se muestra la figura estándar para este tono. Vuelve al tono original para editar figuras de esta canción.
+        </div>
+
+        <!-- Contenedor del SVG renderizado (Criterios 1, 8, 12, 13) -->
+        <div id="modal-diagrama-svg" class="diagrama-svg-wrapper"></div>
+
+        <!-- Mensaje si no está disponible (Criterio 19) -->
+        <div id="modal-diagrama-mensaje" class="diagrama-mensaje-texto" style="display: none;">
+          Diagrama aún no disponible para este acorde.
+        </div>
+
+        <!-- Mensaje de confirmación tras guardar o restaurar -->
+        <div id="modal-diagrama-exito" class="diagrama-nota-exito" style="display: none;" role="status"></div>
       </div>
 
-      <!-- Contenedor del SVG renderizado (Criterios 1, 8, 12, 13) -->
-      <div id="modal-diagrama-svg" class="diagrama-svg-wrapper"></div>
-
-      <!-- Mensaje si no está disponible (Criterio 19) -->
-      <div id="modal-diagrama-mensaje" class="diagrama-mensaje-texto" style="display: none;">
-        Diagrama aún no disponible para este acorde.
+      <div class="modal-diagrama-footer modal-diagrama-footer-actions">
+        <button type="button" id="btn-abrir-editor-figura" class="btn btn-primary btn-sm" style="display: none;">
+          Editar figura
+        </button>
+        <button type="button" id="btn-cerrar-diagrama-pie" class="btn btn-secondary btn-sm">
+          Cerrar (Esc)
+        </button>
       </div>
     </div>
 
-    <div class="modal-diagrama-footer">
-      <button type="button" id="btn-cerrar-diagrama-pie" class="btn btn-secondary btn-sm">
-        Cerrar (Esc)
-      </button>
+    <!-- Vista de edición interactiva (exclusiva para el propietario de la canción) -->
+    <div id="modal-diagrama-editor" class="editor-figura-panel" style="display: none;">
+      <div class="editor-figura-csrf" style="display: none;">{% csrf_token %}</div>
+
+      <div class="editor-figura-body">
+        <!-- Control de posición inicial del mástil (traste base) -->
+        <div class="editor-figura-controls-row">
+          <div class="editor-traste-control">
+            <span class="editor-control-label">Traste inicial:</span>
+            <div class="editor-stepper" role="group" aria-label="Traste inicial del diagrama">
+              <button type="button" id="editor-traste-menos" class="editor-stepper-btn" aria-label="Bajar traste inicial">&minus;</button>
+              <span id="editor-traste-valor" class="editor-stepper-val" aria-live="polite">1</span>
+              <button type="button" id="editor-traste-mas" class="editor-stepper-btn" aria-label="Subir traste inicial">&#43;</button>
+            </div>
+          </div>
+
+          <button type="button" id="editor-btn-limpiar" class="btn btn-secondary btn-sm editor-btn-micro" title="Dejar todas las cuerdas en blanco">
+            Limpiar
+          </button>
+        </div>
+
+        <!-- Selector opcional de número de dedo -->
+        <div class="editor-dedos-row" role="group" aria-label="Número de dedo opcional">
+          <span class="editor-control-label">Dedo:</span>
+          <div class="editor-dedos-pills" id="editor-dedos-pills">
+            <button type="button" class="editor-dedo-pill active" data-dedo="0" title="Sin número de dedo">—</button>
+            <button type="button" class="editor-dedo-pill" data-dedo="1" title="Dedo 1 (índice)">1</button>
+            <button type="button" class="editor-dedo-pill" data-dedo="2" title="Dedo 2 (medio)">2</button>
+            <button type="button" class="editor-dedo-pill" data-dedo="3" title="Dedo 3 (anular)">3</button>
+            <button type="button" class="editor-dedo-pill" data-dedo="4" title="Dedo 4 (meñique)">4</button>
+          </div>
+        </div>
+
+        <!-- Área principal: diapasón táctil de 6 cuerdas + vista previa SVG en vivo -->
+        <div class="editor-workspace">
+          <div class="editor-fretboard-wrap">
+            <p class="editor-hint">Toca <strong>X / 0</strong> arriba para silenciar o dejar al aire, y toca los trastes para marcar pisadas.</p>
+            <div id="editor-fretboard-grid" class="editor-fretboard-grid" role="grid" aria-label="Diapasón interactivo de 6 cuerdas"></div>
+          </div>
+
+          <div class="editor-preview-wrap">
+            <span class="editor-preview-label">Vista previa</span>
+            <div id="editor-figura-preview" class="editor-figura-preview"></div>
+          </div>
+        </div>
+
+        <!-- Mensajes de error claros -->
+        <div id="editor-figura-error" class="editor-figura-error" style="display: none;" role="alert"></div>
+      </div>
+
+      <div class="modal-diagrama-footer editor-figura-footer">
+        <button type="button" id="btn-guardar-figura" class="btn btn-primary btn-sm">
+          Guardar figura
+        </button>
+        <button type="button" id="btn-cancelar-editor-figura" class="btn btn-secondary btn-sm">
+          Cancelar
+        </button>
+        <button type="button" id="btn-restaurar-figura" class="btn btn-secondary btn-sm editor-btn-restaurar" style="display: none;">
+          Restaurar figura general
+        </button>
+      </div>
     </div>
   </div>
 </div>

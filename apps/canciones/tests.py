@@ -1512,6 +1512,450 @@ class SanitizacionYCasosEspecialesAcordesTest(TestCase):
         self.assertEqual(info_lam4['mensaje'], "Diagrama aún no disponible para este acorde.")
 
 
+class FigurasPersonalizadasCancionTest(TestCase):
+    """
+    Suite integral para el Editor de Figuras de Acordes por Canción:
+    creación, edición, persistencia, restauración, aislamiento entre canciones
+    y usuarios, seguridad, cuerdas abiertas/silenciadas, transposición, C/Do,
+    Modo Tocar, sesiones compartidas de invitados y compatibilidad histórica.
+    """
+
+    def setUp(self):
+        from apps.canciones.models import FiguraAcordeCancion
+        from apps.fogatas.models import Fogata, FogataCancion, SesionCompartida
+        from django.utils import timezone
+
+        self.FiguraAcordeCancion = FiguraAcordeCancion
+        self.Fogata = Fogata
+        self.FogataCancion = FogataCancion
+        self.SesionCompartida = SesionCompartida
+        self.timezone = timezone
+
+        self.user_a = User.objects.create_user(
+            username='guitarrista_a@fogata.app',
+            email='guitarrista_a@fogata.app',
+            password='password123'
+        )
+        self.user_b = User.objects.create_user(
+            username='guitarrista_b@fogata.app',
+            email='guitarrista_b@fogata.app',
+            password='password123'
+        )
+        self.cancion_a1 = Cancion.objects.create(
+            propietario=self.user_a,
+            titulo="Paloma Propia",
+            artista="Silvio",
+            tonalidad="Am",
+            contenido="G        Lam4\nVerso uno de prueba\nG        Am\nVerso dos de prueba"
+        )
+        self.cancion_a2 = Cancion.objects.create(
+            propietario=self.user_a,
+            titulo="Otra Canción Mía",
+            artista="Otro",
+            tonalidad="G",
+            contenido="G        C\nOtra letra distinta"
+        )
+        self.cancion_b1 = Cancion.objects.create(
+            propietario=self.user_b,
+            titulo="Canción Usuario B",
+            artista="Artista B",
+            contenido="G        D\nLetra usuario B"
+        )
+
+    def test_creacion_figura_inexistente_y_persistencia(self):
+        """
+        Un acorde sin diagrama en el catálogo general (Lam4 -> root=9, mod='m4')
+        puede recibir una figura personalizada y persiste al recargar.
+        """
+        import json
+        self.client.force_login(self.user_a)
+
+        # Antes de crear: no disponible, pero propietario puede editar/crear
+        res_antes = self.client.get(
+            reverse('canciones:ver_diagrama'),
+            {'root': '9', 'mod': 'm4', 'notacion': 'latin', 'cancion_id': self.cancion_a1.pk, 'format': 'json'}
+        )
+        self.assertEqual(res_antes.status_code, 200)
+        data_antes = json.loads(res_antes.content.decode('utf-8'))
+        self.assertFalse(data_antes['disponible'])
+        self.assertFalse(data_antes['es_personalizada'])
+        self.assertTrue(data_antes['puede_editar'])
+
+        # Crear figura personalizada para Lam4 (x02230 -> cuerdas abierta/silenciada/pisada)
+        url_guardar = reverse('canciones:guardar_figura_acorde', args=[self.cancion_a1.pk])
+        payload = {
+            'root': 9,
+            'mod': 'm4',
+            'bass': None,
+            'notacion': 'latin',
+            'base_fret': 1,
+            'trastes': [-1, 0, 2, 2, 3, 0],
+            'dedos': [0, 0, 1, 2, 3, 0],
+        }
+        res_guardar = self.client.post(
+            url_guardar,
+            data=json.dumps(payload),
+            content_type='application/json'
+        )
+        self.assertEqual(res_guardar.status_code, 200)
+        data_g = json.loads(res_guardar.content.decode('utf-8'))
+        self.assertTrue(data_g['ok'])
+        self.assertTrue(data_g['disponible'])
+        self.assertTrue(data_g['es_personalizada'])
+        self.assertIn('<svg', data_g['svg'])
+        self.assertEqual(data_g['nombre'], 'Lam4')
+
+        # Persistencia al volver a consultar la canción y el diagrama
+        res_despues = self.client.get(
+            reverse('canciones:ver_diagrama'),
+            {'root': '9', 'mod': 'm4', 'notacion': 'latin', 'cancion_id': self.cancion_a1.pk, 'format': 'json'}
+        )
+        data_despues = json.loads(res_despues.content.decode('utf-8'))
+        self.assertTrue(data_despues['disponible'])
+        self.assertTrue(data_despues['es_personalizada'])
+        self.assertEqual(data_despues['digitacion']['trastes'], [-1, 0, 2, 2, 3, 0])
+
+        # El catálogo general NO fue modificado
+        from apps.canciones.diagramas import buscar_digitacion
+        self.assertIsNone(buscar_digitacion(9, 'm4', None))
+
+    def test_edicion_figura_existente_sin_duplicados_y_aislamiento_entre_canciones(self):
+        """
+        Editar G en cancion_a1 reemplaza la figura solo en cancion_a1, sin duplicar
+        registros al re-editar, sin afectar cancion_a2 ni el catálogo general.
+        """
+        import json
+        from apps.canciones.diagramas import BIBLIOTECA_ACORDES
+
+        trastes_catalogo_g = list(BIBLIOTECA_ACORDES[(7, '', None)].trastes)
+        self.client.force_login(self.user_a)
+        url_guardar = reverse('canciones:guardar_figura_acorde', args=[self.cancion_a1.pk])
+
+        # Primera personalización de G en traste 3
+        p1 = {'root': 7, 'mod': '', 'base_fret': 3, 'trastes': [3, 5, 5, 4, 3, 3], 'dedos': [1, 3, 4, 2, 1, 1]}
+        r1 = self.client.post(url_guardar, data=json.dumps(p1), content_type='application/json')
+        self.assertEqual(r1.status_code, 200)
+
+        # Segunda edición sobre el mismo acorde -> update_or_create sin duplicar
+        p2 = {'root': 7, 'mod': '', 'base_fret': 3, 'trastes': [3, 5, 5, 4, -1, -1], 'dedos': [1, 3, 4, 2, 0, 0]}
+        r2 = self.client.post(url_guardar, data=json.dumps(p2), content_type='application/json')
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(
+            self.FiguraAcordeCancion.objects.filter(cancion=self.cancion_a1, pitch_raiz=7, modificador='', bajo_pitch=-1).count(),
+            1
+        )
+
+        # En cancion_a1 aparece la figura personalizada (con 3fr)
+        res_a1 = self.client.get(
+            reverse('canciones:ver_diagrama'),
+            {'root': '7', 'mod': '', 'cancion_id': self.cancion_a1.pk, 'format': 'json'}
+        )
+        d_a1 = json.loads(res_a1.content.decode('utf-8'))
+        self.assertTrue(d_a1['es_personalizada'])
+        self.assertIn('3fr', d_a1['svg'])
+        self.assertEqual(d_a1['digitacion']['trastes'], [3, 5, 5, 4, -1, -1])
+
+        # En cancion_a2 (del mismo usuario) sigue apareciendo la figura general intacta
+        res_a2 = self.client.get(
+            reverse('canciones:ver_diagrama'),
+            {'root': '7', 'mod': '', 'cancion_id': self.cancion_a2.pk, 'format': 'json'}
+        )
+        d_a2 = json.loads(res_a2.content.decode('utf-8'))
+        self.assertFalse(d_a2['es_personalizada'])
+        self.assertEqual(d_a2['digitacion']['trastes'], trastes_catalogo_g)
+        self.assertEqual(BIBLIOTECA_ACORDES[(7, '', None)].trastes, trastes_catalogo_g)
+
+    def test_restauracion_figura_predeterminada_conserva_cancion(self):
+        """
+        Restaurar elimina únicamente la personalización de esa canción,
+        vuelve al diagrama estándar de Fogata y no altera el texto de la canción.
+        """
+        import json
+        contenido_original = self.cancion_a1.contenido
+        self.FiguraAcordeCancion.objects.create(
+            cancion=self.cancion_a1,
+            pitch_raiz=7,
+            modificador='',
+            bajo_pitch=-1,
+            base_fret=3,
+            trastes=[3, 5, 5, 4, 3, 3]
+        )
+
+        self.client.force_login(self.user_a)
+        url_restaurar = reverse('canciones:restaurar_figura_acorde', args=[self.cancion_a1.pk])
+        res = self.client.post(
+            url_restaurar,
+            data=json.dumps({'root': 7, 'mod': '', 'notacion': 'american'}),
+            content_type='application/json'
+        )
+        self.assertEqual(res.status_code, 200)
+        data = json.loads(res.content.decode('utf-8'))
+        self.assertTrue(data['ok'])
+        self.assertFalse(data['es_personalizada'])
+        self.assertTrue(data['disponible'])
+        self.assertEqual(data['digitacion']['trastes'], [3, 2, 0, 0, 0, 3])
+        self.assertEqual(self.FiguraAcordeCancion.objects.filter(cancion=self.cancion_a1).count(), 0)
+
+        self.cancion_a1.refresh_from_db()
+        self.assertEqual(self.cancion_a1.contenido, contenido_original)
+
+    def test_aislamiento_entre_usuarios_y_control_de_permisos(self):
+        """
+        Usuario B no puede ver, crear, editar ni restaurar figuras en canciones
+        de Usuario A (HTTP 404 estricto). Usuario anónimo no puede editar.
+        """
+        import json
+        self.FiguraAcordeCancion.objects.create(
+            cancion=self.cancion_a1,
+            pitch_raiz=7,
+            modificador='',
+            bajo_pitch=-1,
+            base_fret=5,
+            trastes=[-1, -1, 5, 7, 8, 7]
+        )
+
+        url_guardar_a = reverse('canciones:guardar_figura_acorde', args=[self.cancion_a1.pk])
+        url_restaurar_a = reverse('canciones:restaurar_figura_acorde', args=[self.cancion_a1.pk])
+        payload = json.dumps({'root': 7, 'mod': '', 'base_fret': 1, 'trastes': [3, 2, 0, 0, 0, 3]})
+
+        # Anónimo redirigido a login
+        res_anon = self.client.post(url_guardar_a, data=payload, content_type='application/json')
+        self.assertEqual(res_anon.status_code, 302)
+
+        # Usuario B recibe 404 al intentar guardar o restaurar en canción de A
+        self.client.force_login(self.user_b)
+        res_b_save = self.client.post(url_guardar_a, data=payload, content_type='application/json')
+        self.assertEqual(res_b_save.status_code, 404)
+
+        res_b_rest = self.client.post(url_restaurar_a, data=json.dumps({'root': 7, 'mod': ''}), content_type='application/json')
+        self.assertEqual(res_b_rest.status_code, 404)
+
+        # Usuario B consultando ver_diagrama con cancion_id de A NO ve la figura custom de A
+        res_b_view = self.client.get(
+            reverse('canciones:ver_diagrama'),
+            {'root': '7', 'mod': '', 'cancion_id': self.cancion_a1.pk, 'format': 'json'}
+        )
+        data_b = json.loads(res_b_view.content.decode('utf-8'))
+        self.assertFalse(data_b['es_personalizada'])
+        self.assertFalse(data_b['puede_editar'])
+
+    def test_validacion_estricta_servidor_cuerdas_abiertas_silenciadas_y_seguridad(self):
+        """
+        Verifica representación SVG de cuerdas abiertas (0), silenciadas (X),
+        traste base superior y rechazo de entradas maliciosas o inválidas.
+        """
+        import json
+        self.client.force_login(self.user_a)
+        url_guardar = reverse('canciones:guardar_figura_acorde', args=[self.cancion_a1.pk])
+
+        # Rechazar todas las cuerdas silenciadas
+        r_all_x = self.client.post(
+            url_guardar,
+            data=json.dumps({'root': 0, 'mod': '', 'base_fret': 1, 'trastes': [-1, -1, -1, -1, -1, -1]}),
+            content_type='application/json'
+        )
+        self.assertEqual(r_all_x.status_code, 400)
+
+        # Rechazar traste fuera del rango visible (base_fret=1, traste=9)
+        r_out = self.client.post(
+            url_guardar,
+            data=json.dumps({'root': 0, 'mod': '', 'base_fret': 1, 'trastes': [-1, 9, 2, 0, 1, 0]}),
+            content_type='application/json'
+        )
+        self.assertEqual(r_out.status_code, 400)
+
+        # Rechazar inyección XSS en modificador
+        r_xss = self.client.post(
+            url_guardar,
+            data=json.dumps({'root': 0, 'mod': '<script>alert(1)</script>', 'base_fret': 1, 'trastes': [-1, 3, 2, 0, 1, 0]}),
+            content_type='application/json'
+        )
+        self.assertEqual(r_xss.status_code, 400)
+
+        # Rechazar booleanos en trastes
+        r_bool = self.client.post(
+            url_guardar,
+            data=json.dumps({'root': 0, 'mod': '', 'base_fret': 1, 'trastes': [True, 0, 0, 0, 0, 0]}),
+            content_type='application/json'
+        )
+        self.assertEqual(r_bool.status_code, 400)
+
+        # Aceptar combinación válida de X (-1), abierta (0) y traste superior (base_fret=5)
+        r_ok = self.client.post(
+            url_guardar,
+            data=json.dumps({'root': 9, 'mod': 'm', 'base_fret': 5, 'trastes': [-1, 0, 7, 5, 5, 5], 'dedos': [0, 0, 3, 1, 1, 1]}),
+            content_type='application/json'
+        )
+        self.assertEqual(r_ok.status_code, 200)
+        d_ok = json.loads(r_ok.content.decode('utf-8'))
+        self.assertIn('5fr', d_ok['svg'])
+        self.assertIn('fill="none"', d_ok['svg'])   # cuerda abierta (0)
+        self.assertIn('stroke="#888888"', d_ok['svg'])  # cuerda silenciada (X)
+
+    def test_transposicion_segura_y_notacion_c_do(self):
+        """
+        Condición crítica:
+        - En tono original (semitonos=0) con notación C o Do, se aplica la figura
+          personalizada con el nombre correcto ('G' o 'Sol').
+        - Al transponer (semitonos!=0), NO se aplica la figura personalizada de la
+          tonalidad original; se entrega la figura estándar del acorde resultante
+          y se conserva intacta la personalización original.
+        """
+        import json
+        self.FiguraAcordeCancion.objects.create(
+            cancion=self.cancion_a1,
+            pitch_raiz=7,  # G / Sol
+            modificador='',
+            bajo_pitch=-1,
+            base_fret=3,
+            trastes=[3, 5, 5, 4, 3, 3]
+        )
+
+        self.client.force_login(self.user_a)
+
+        # 1. Tono original en notación Latina (Do-Re-Mi) -> usa figura personalizada como "Sol"
+        res_lat = self.client.get(
+            reverse('canciones:ver_diagrama'),
+            {'root': '7', 'mod': '', 'notacion': 'latin', 'semitonos': '0', 'cancion_id': self.cancion_a1.pk, 'format': 'json'}
+        )
+        d_lat = json.loads(res_lat.content.decode('utf-8'))
+        self.assertTrue(d_lat['es_personalizada'])
+        self.assertFalse(d_lat['es_transpuesto'])
+        self.assertTrue(d_lat['puede_editar'])
+        self.assertEqual(d_lat['nombre'], 'Sol')
+        self.assertIn('>Sol</text>', d_lat['svg'])
+        self.assertIn('3fr', d_lat['svg'])
+
+        # 2. Transpuesta +2 (G pasa a A -> root=9, semitonos=2) -> figura estándar de A, NO custom de G
+        res_tr_a = self.client.get(
+            reverse('canciones:ver_diagrama'),
+            {'root': '9', 'mod': '', 'notacion': 'american', 'semitonos': '2', 'cancion_id': self.cancion_a1.pk, 'format': 'json'}
+        )
+        d_tr_a = json.loads(res_tr_a.content.decode('utf-8'))
+        self.assertFalse(d_tr_a['es_personalizada'])
+        self.assertTrue(d_tr_a['es_transpuesto'])
+        self.assertFalse(d_tr_a['puede_editar'])
+        self.assertEqual(d_tr_a['nombre'], 'A')
+        self.assertEqual(d_tr_a['digitacion']['trastes'], [-1, 0, 2, 2, 2, 0])
+
+        # 3. Transpuesta +2 incluso si el acorde resultante cae en G (root=7, semitonos=2)
+        res_tr_g = self.client.get(
+            reverse('canciones:ver_diagrama'),
+            {'root': '7', 'mod': '', 'notacion': 'american', 'semitonos': '2', 'cancion_id': self.cancion_a1.pk, 'format': 'json'}
+        )
+        d_tr_g = json.loads(res_tr_g.content.decode('utf-8'))
+        self.assertFalse(d_tr_g['es_personalizada'])
+        self.assertTrue(d_tr_g['es_transpuesto'])
+        self.assertFalse(d_tr_g['puede_editar'])
+        self.assertEqual(d_tr_g['digitacion']['trastes'], [3, 2, 0, 0, 0, 3])
+
+        # 4. La figura original de la canción sigue intacta en BD
+        fig = self.FiguraAcordeCancion.objects.get(cancion=self.cancion_a1, pitch_raiz=7)
+        self.assertEqual(fig.base_fret, 3)
+        self.assertEqual(fig.trastes, [3, 5, 5, 4, 3, 3])
+
+    def test_modo_tocar_y_sesion_compartida_invitados_solo_lectura(self):
+        """
+        Verifica visualización en Modo Tocar, ficha de detalle y sesiones
+        compartidas (invitados ven figuras personalizadas pero no pueden editarlas,
+        y sesiones expiradas retornan 410).
+        """
+        import json
+        self.FiguraAcordeCancion.objects.create(
+            cancion=self.cancion_a1,
+            pitch_raiz=9,
+            modificador='m4',
+            bajo_pitch=-1,
+            base_fret=1,
+            trastes=[-1, 0, 2, 2, 3, 0]
+        )
+
+        # Modo Tocar y Detalle para el propietario
+        self.client.force_login(self.user_a)
+        res_tocar = self.client.get(reverse('canciones:tocar', args=[self.cancion_a1.pk]))
+        self.assertEqual(res_tocar.status_code, 200)
+        self.assertContains(res_tocar, 'id="modal-diagrama-editor"')
+        self.assertContains(res_tocar, 'id="btn-abrir-editor-figura"')
+
+        res_det = self.client.get(reverse('canciones:detalle', args=[self.cancion_a1.pk]))
+        self.assertEqual(res_det.status_code, 200)
+        self.assertContains(res_det, 'es-personalizada')
+        self.assertContains(res_det, 'Lam4')
+
+        # Crear Fogata y Sesión Compartida vigente
+        fogata = self.Fogata.objects.create(propietario=self.user_a, nombre="Fogata Invitados")
+        self.FogataCancion.objects.create(fogata=fogata, cancion=self.cancion_a1, orden=1)
+        sesion = self.SesionCompartida.objects.create(
+            fogata=fogata,
+            expira_el=self.timezone.now() + self.timezone.timedelta(hours=2)
+        )
+
+        # Cerrar sesión (modo invitado anónimo)
+        self.client.logout()
+
+        # Vista de canción compartida incluye chips de acordes con token
+        url_guest_song = reverse('sesion_compartida_cancion_publica', args=[sesion.token, self.cancion_a1.pk])
+        res_guest_page = self.client.get(url_guest_song)
+        self.assertEqual(res_guest_page.status_code, 200)
+        self.assertContains(res_guest_page, 'data-share-token="' + sesion.token + '"')
+        self.assertContains(res_guest_page, 'Lam4')
+
+        # Invitado consulta diagrama con token vigente -> ve figura personalizada, SIN permiso de edición
+        res_guest_diag = self.client.get(
+            reverse('canciones:ver_diagrama'),
+            {
+                'root': '9',
+                'mod': 'm4',
+                'notacion': 'latin',
+                'cancion_id': self.cancion_a1.pk,
+                'token': sesion.token,
+                'format': 'json'
+            }
+        )
+        self.assertEqual(res_guest_diag.status_code, 200)
+        self.assertEqual(res_guest_diag['Cache-Control'], 'no-store, private')
+        self.assertEqual(res_guest_diag['X-Robots-Tag'], 'noindex, nofollow')
+        data_guest = json.loads(res_guest_diag.content.decode('utf-8'))
+        self.assertTrue(data_guest['disponible'])
+        self.assertTrue(data_guest['es_personalizada'])
+        self.assertFalse(data_guest['puede_editar'])
+        self.assertEqual(data_guest['digitacion']['trastes'], [-1, 0, 2, 2, 3, 0])
+
+        # Si la sesión se revoca, el invitado recibe HTTP 410 y NO accede a la figura
+        sesion.revocar()
+        res_revoked = self.client.get(
+            reverse('canciones:ver_diagrama'),
+            {
+                'root': '9',
+                'mod': 'm4',
+                'cancion_id': self.cancion_a1.pk,
+                'token': sesion.token,
+                'format': 'json'
+            }
+        )
+        self.assertEqual(res_revoked.status_code, 410)
+
+    def test_compatibilidad_canciones_anteriores_sin_personalizaciones(self):
+        """
+        Las canciones existentes sin figuras personalizadas siguen mostrando
+        las figuras estándar del catálogo general sin errores.
+        """
+        import json
+        self.client.force_login(self.user_a)
+        res = self.client.get(
+            reverse('canciones:ver_diagrama'),
+            {'root': '0', 'mod': '', 'cancion_id': self.cancion_a2.pk, 'format': 'json'}
+        )
+        self.assertEqual(res.status_code, 200)
+        data = json.loads(res.content.decode('utf-8'))
+        self.assertTrue(data['disponible'])
+        self.assertFalse(data['es_personalizada'])
+        self.assertTrue(data['tiene_predeterminada'])
+        self.assertTrue(data['puede_editar'])
+        self.assertEqual(data['digitacion']['trastes'], [-1, 3, 2, 0, 1, 0])
+
+
+
 
 
 

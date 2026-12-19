@@ -1059,28 +1059,88 @@
   }
 
   // =========================================================================
-  // 8. Diagramas de Acordes en Modo Tocar (Fase 4)
+  // 8. Diagramas de Acordes y Editor Visual por Canción (Fase 4 + Editor)
   // =========================================================================
   function initDiagramasAtril(autoScrollCtrl) {
     var letraEl = document.getElementById('cuerpo-letra');
+    var previewLetraEl = document.getElementById('cuerpo-vista-previa');
     var modal = document.getElementById('modal-diagrama-acorde');
-    if (!letraEl || !modal) {
+    if (!modal) {
       return;
     }
 
+    var modalBox = document.getElementById('modal-diagrama-box');
     var modalTitulo = document.getElementById('modal-diagrama-titulo');
+    var modalBadgeCustom = document.getElementById('modal-diagrama-badge-personalizada');
+    var modalVista = document.getElementById('modal-diagrama-vista');
+    var modalEditor = document.getElementById('modal-diagrama-editor');
     var modalSvg = document.getElementById('modal-diagrama-svg');
     var modalMensaje = document.getElementById('modal-diagrama-mensaje');
     var modalAlerta = document.getElementById('modal-diagrama-alerta');
+    var modalNotaTransp = document.getElementById('modal-diagrama-nota-transposicion');
+    var modalExito = document.getElementById('modal-diagrama-exito');
     var btnCerrar = document.getElementById('btn-cerrar-diagrama');
     var btnCerrarPie = document.getElementById('btn-cerrar-diagrama-pie');
+    var btnAbrirEditor = document.getElementById('btn-abrir-editor-figura');
 
-    // Caché en memoria para evitar peticiones repetidas (Criterio 9)
-    // Clave conceptual: root|mod|bass
+    // Controles del editor visual
+    var btnTrasteMenos = document.getElementById('editor-traste-menos');
+    var btnTrasteMas = document.getElementById('editor-traste-mas');
+    var lblTrasteValor = document.getElementById('editor-traste-valor');
+    var btnLimpiar = document.getElementById('editor-btn-limpiar');
+    var dedosPillsWrap = document.getElementById('editor-dedos-pills');
+    var gridEl = document.getElementById('editor-fretboard-grid');
+    var previewEl = document.getElementById('editor-figura-preview');
+    var errorEl = document.getElementById('editor-figura-error');
+    var btnGuardarFigura = document.getElementById('btn-guardar-figura');
+    var btnCancelarEditor = document.getElementById('btn-cancelar-editor-figura');
+    var btnRestaurarFigura = document.getElementById('btn-restaurar-figura');
+
+    // Caché en memoria para catálogo general (Criterio 9)
+    // Clave conceptual: root|mod|bass|notacion
     var diagramCache = {};
     window.__FOGATA_DIAGRAM_CACHE__ = diagramCache;
 
-    // Criterio 6 (Fase 5): Precargar biblioteca completa de 64 digitaciones
+    // Caché por canción para figuras personalizadas / estado de edición
+    var songDiagramCache = {};
+
+    // Estado activo del modal y del editor
+    var estadoActual = null;
+    var editorEstado = {
+      trastes: [-1, -1, -1, -1, -1, -1],
+      dedos: [0, 0, 0, 0, 0, 0],
+      baseFret: 1,
+      cejilla: null,
+      dedoActivo: 0
+    };
+
+    var NOMBRES_CUERDAS = ['6 E', '5 A', '4 D', '3 G', '2 B', '1 e'];
+
+    function escapeXml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function obtenerCsrfToken() {
+      var input = modal.querySelector('input[name="csrfmiddlewaretoken"]');
+      if (input && input.value) {
+        return input.value;
+      }
+      var cookies = document.cookie ? document.cookie.split(';') : [];
+      for (var i = 0; i < cookies.length; i++) {
+        var c = cookies[i].trim();
+        if (c.indexOf('csrftoken=') === 0) {
+          return decodeURIComponent(c.substring('csrftoken='.length));
+        }
+      }
+      return '';
+    }
+
+    // Criterio 6 (Fase 5): Precargar biblioteca completa de digitaciones estándar
     function precargarBatchDiagramas() {
       var xhr = new XMLHttpRequest();
       xhr.open('GET', '/canciones/diagramas/batch/', true);
@@ -1101,13 +1161,19 @@
                     ok: true,
                     disponible: true,
                     nombre: it.nombre_american,
-                    svg: it.svg_american
+                    svg: it.svg_american,
+                    es_personalizada: false,
+                    tiene_predeterminada: true,
+                    puede_editar: false
                   };
                   diagramCache[baseKey + '|latin'] = {
                     ok: true,
                     disponible: true,
                     nombre: it.nombre_latin,
-                    svg: it.svg_latin
+                    svg: it.svg_latin,
+                    es_personalizada: false,
+                    tiene_predeterminada: true,
+                    puede_editar: false
                   };
                 }
               }
@@ -1123,7 +1189,35 @@
 
     precargarBatchDiagramas();
 
+    function ocultarMensajesEditor() {
+      if (errorEl) {
+        errorEl.style.display = 'none';
+        errorEl.textContent = '';
+      }
+    }
+
+    function mostrarErrorEditor(msg) {
+      if (errorEl) {
+        errorEl.textContent = msg;
+        errorEl.style.display = 'block';
+      }
+    }
+
+    function activarModoVista() {
+      if (modalBox) {
+        modalBox.classList.remove('modo-editor');
+      }
+      if (modalEditor) {
+        modalEditor.style.display = 'none';
+      }
+      if (modalVista) {
+        modalVista.style.display = 'block';
+      }
+      ocultarMensajesEditor();
+    }
+
     function cerrarModal() {
+      activarModoVista();
       modal.style.display = 'none';
       if (modalSvg) {
         modalSvg.innerHTML = '';
@@ -1133,6 +1227,15 @@
       }
       if (modalAlerta) {
         modalAlerta.style.display = 'none';
+      }
+      if (modalNotaTransp) {
+        modalNotaTransp.style.display = 'none';
+      }
+      if (modalExito) {
+        modalExito.style.display = 'none';
+      }
+      if (modalBadgeCustom) {
+        modalBadgeCustom.style.display = 'none';
       }
       // Criterio 8.6: Permanecer pausado después del cierre (NO reanudar auto-scroll)
     }
@@ -1159,19 +1262,636 @@
 
     document.addEventListener('keydown', function (e) {
       if ((e.key === 'Escape' || e.keyCode === 27) && modal.style.display === 'flex') {
-        cerrarModal();
+        if (modalEditor && modalEditor.style.display === 'block') {
+          // Cancelar edición sin perder versión anterior
+          activarModoVista();
+          if (estadoActual && estadoActual.data) {
+            mostrarDiagramaEnModal(estadoActual.data, estadoActual.contexto, false);
+          }
+        } else {
+          cerrarModal();
+        }
       }
     });
 
-    function mostrarDiagramaEnModal(data) {
+    function generarSvgPreviewLocal(nombre, trastes, baseFret, dedos) {
+      var vbW = 160;
+      var vbH = 200;
+      var topY = 52;
+      var fretHeight = 28;
+      var numFrets = 4;
+      var bottomY = topY + (numFrets * fretHeight);
+      var marginX = 30;
+      var stringSpacing = 20;
+      var nombreEsc = escapeXml(nombre || 'Acorde');
+
+      var partes = [];
+      partes.push(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + vbW + ' ' + vbH +
+        '" width="150" height="184" role="img" class="diagrama-acorde-svg" aria-label="Vista previa ' +
+        nombreEsc + '"><title>Vista previa ' + nombreEsc + '</title>'
+      );
+      partes.push(
+        '<text x="' + (vbW / 2) + '" y="32" text-anchor="middle" fill="#ff9800" ' +
+        'font-family="monospace, monospace" font-size="22" font-weight="700">' + nombreEsc + '</text>'
+      );
+
+      if (baseFret > 1) {
+        partes.push(
+          '<text x="' + (marginX - 10) + '" y="' + (topY + (fretHeight / 2) + 5) +
+          '" text-anchor="end" fill="#ffb74d" font-family="sans-serif" font-size="12" font-weight="bold">' +
+          baseFret + 'fr</text>'
+        );
+      }
+
+      var markerY = topY - 12;
+      var i;
+      for (i = 0; i < 6; i++) {
+        var mx = marginX + (i * stringSpacing);
+        var tr = trastes[i];
+        if (tr === -1) {
+          var d = 4.5;
+          partes.push(
+            '<line x1="' + (mx - d) + '" y1="' + (markerY - d) + '" x2="' + (mx + d) + '" y2="' + (markerY + d) +
+            '" stroke="#888888" stroke-width="2" stroke-linecap="round" />'
+          );
+          partes.push(
+            '<line x1="' + (mx - d) + '" y1="' + (markerY + d) + '" x2="' + (mx + d) + '" y2="' + (markerY - d) +
+            '" stroke="#888888" stroke-width="2" stroke-linecap="round" />'
+          );
+        } else if (tr === 0) {
+          partes.push(
+            '<circle cx="' + mx + '" cy="' + markerY + '" r="4.5" fill="none" stroke="#cccccc" stroke-width="1.8" />'
+          );
+        }
+      }
+
+      if (baseFret === 1) {
+        partes.push(
+          '<line x1="' + (marginX - 1) + '" y1="' + topY + '" x2="' + (marginX + (5 * stringSpacing) + 1) +
+          '" y2="' + topY + '" stroke="#e0e0e0" stroke-width="4.5" stroke-linecap="square" />'
+        );
+      } else {
+        partes.push(
+          '<line x1="' + marginX + '" y1="' + topY + '" x2="' + (marginX + (5 * stringSpacing)) +
+          '" y2="' + topY + '" stroke="#666666" stroke-width="1.8" />'
+        );
+      }
+
+      var fIdx;
+      for (fIdx = 1; fIdx <= numFrets; fIdx++) {
+        var fy = topY + (fIdx * fretHeight);
+        partes.push(
+          '<line x1="' + marginX + '" y1="' + fy + '" x2="' + (marginX + (5 * stringSpacing)) +
+          '" y2="' + fy + '" stroke="#444444" stroke-width="1.2" />'
+        );
+      }
+
+      for (i = 0; i < 6; i++) {
+        var cx = marginX + (i * stringSpacing);
+        var sw = i < 2 ? 1.6 : (i < 4 ? 1.3 : 1.0);
+        partes.push(
+          '<line x1="' + cx + '" y1="' + topY + '" x2="' + cx + '" y2="' + bottomY +
+          '" stroke="#555555" stroke-width="' + sw + '" />'
+        );
+      }
+
+      for (i = 0; i < 6; i++) {
+        var tVal = trastes[i];
+        if (tVal > 0) {
+          var rel = tVal - baseFret + 1;
+          if (rel >= 1 && rel <= numFrets) {
+            var dotX = marginX + (i * stringSpacing);
+            var dotY = topY + ((rel - 1) * fretHeight) + (fretHeight / 2);
+            partes.push(
+              '<circle cx="' + dotX + '" cy="' + dotY + '" r="6.5" fill="#ffffff" stroke="#ff9800" stroke-width="2" />'
+            );
+            if (dedos && dedos[i] > 0) {
+              partes.push(
+                '<text x="' + dotX + '" y="' + (dotY + 3.8) + '" text-anchor="middle" fill="#000000" ' +
+                'font-family="sans-serif" font-size="10" font-weight="bold">' + dedos[i] + '</text>'
+              );
+            }
+          }
+        }
+      }
+
+      partes.push('</svg>');
+      return partes.join('');
+    }
+
+    function renderizarEditorGrid() {
+      if (!gridEl) {
+        return;
+      }
+      if (lblTrasteValor) {
+        lblTrasteValor.textContent = String(editorEstado.baseFret);
+      }
+
+      gridEl.innerHTML = '';
+
+      // Fila 0: encabezados de cuerda
+      var emptyCorner = document.createElement('div');
+      emptyCorner.className = 'editor-string-hdr';
+      emptyCorner.textContent = '';
+      gridEl.appendChild(emptyCorner);
+
+      var s;
+      for (s = 0; s < 6; s++) {
+        var hdr = document.createElement('div');
+        hdr.className = 'editor-string-hdr';
+        hdr.textContent = NOMBRES_CUERDAS[s];
+        gridEl.appendChild(hdr);
+      }
+
+      // Fila 1: controles X / 0 por cuerda
+      var topLabel = document.createElement('div');
+      topLabel.className = 'editor-fret-num';
+      topLabel.textContent = '0/X';
+      gridEl.appendChild(topLabel);
+
+      for (s = 0; s < 6; s++) {
+        var topBtn = document.createElement('button');
+        topBtn.type = 'button';
+        topBtn.setAttribute('data-string-idx', String(s));
+        topBtn.setAttribute('data-action', 'toggle-open');
+
+        var valTop = editorEstado.trastes[s];
+        if (valTop === 0) {
+          topBtn.className = 'editor-top-btn is-open';
+          topBtn.textContent = '0';
+          topBtn.setAttribute('aria-label', 'Cuerda ' + (6 - s) + ' abierta, tocar para silenciar');
+        } else if (valTop === -1) {
+          topBtn.className = 'editor-top-btn is-muted';
+          topBtn.textContent = 'X';
+          topBtn.setAttribute('aria-label', 'Cuerda ' + (6 - s) + ' silenciada, tocar para dejar abierta');
+        } else {
+          topBtn.className = 'editor-top-btn is-fretted';
+          topBtn.textContent = '·';
+          topBtn.setAttribute('aria-label', 'Cuerda ' + (6 - s) + ' pisada en traste ' + valTop + ', tocar para dejar abierta');
+        }
+        gridEl.appendChild(topBtn);
+      }
+
+      // Filas 2..5: los 4 trastes visibles
+      var r;
+      for (r = 0; r < 4; r++) {
+        var fretNum = editorEstado.baseFret + r;
+        var fLbl = document.createElement('div');
+        fLbl.className = 'editor-fret-num';
+        fLbl.textContent = String(fretNum);
+        gridEl.appendChild(fLbl);
+
+        for (s = 0; s < 6; s++) {
+          var cellBtn = document.createElement('button');
+          cellBtn.type = 'button';
+          cellBtn.className = 'editor-fret-cell';
+          cellBtn.setAttribute('data-string-idx', String(s));
+          cellBtn.setAttribute('data-fret-num', String(fretNum));
+          cellBtn.setAttribute('data-action', 'toggle-fret');
+          cellBtn.setAttribute('aria-label', 'Cuerda ' + (6 - s) + ', traste ' + fretNum);
+
+          if (editorEstado.trastes[s] === fretNum) {
+            var dot = document.createElement('span');
+            dot.className = 'editor-fret-dot';
+            dot.textContent = editorEstado.dedos[s] > 0 ? String(editorEstado.dedos[s]) : '';
+            cellBtn.appendChild(dot);
+          }
+
+          gridEl.appendChild(cellBtn);
+        }
+      }
+
+      // Actualizar vista previa inmediata
+      if (previewEl && estadoActual && estadoActual.data) {
+        previewEl.innerHTML = generarSvgPreviewLocal(
+          estadoActual.data.nombre,
+          editorEstado.trastes,
+          editorEstado.baseFret,
+          editorEstado.dedos
+        );
+      }
+    }
+
+    function abrirEditorFigura() {
+      if (!estadoActual || !estadoActual.data || !estadoActual.data.puede_editar) {
+        return;
+      }
+      var data = estadoActual.data;
+      var dig = data.digitacion || {
+        trastes: [-1, -1, -1, -1, -1, -1],
+        base_fret: 1,
+        dedos: [0, 0, 0, 0, 0, 0],
+        cejilla: null
+      };
+
+      editorEstado.trastes = dig.trastes ? dig.trastes.slice(0, 6) : [-1, -1, -1, -1, -1, -1];
+      editorEstado.dedos = (dig.dedos && dig.dedos.length === 6) ? dig.dedos.slice(0, 6) : [0, 0, 0, 0, 0, 0];
+      editorEstado.baseFret = dig.base_fret && dig.base_fret >= 1 ? parseInt(dig.base_fret, 10) : 1;
+      editorEstado.cejilla = null;
+
+      if (modalTitulo) {
+        var accionLbl = data.disponible ? 'Editar figura: ' : 'Crear figura: ';
+        modalTitulo.textContent = accionLbl + (data.nombre || 'Acorde');
+      }
+      if (modalBadgeCustom) {
+        modalBadgeCustom.style.display = 'none';
+      }
+      if (btnRestaurarFigura) {
+        if (data.es_personalizada) {
+          btnRestaurarFigura.textContent = data.tiene_predeterminada
+            ? 'Restaurar figura general'
+            : 'Quitar figura personalizada';
+          btnRestaurarFigura.style.display = 'inline-flex';
+        } else {
+          btnRestaurarFigura.style.display = 'none';
+        }
+      }
+
+      ocultarMensajesEditor();
+      if (modalBox) {
+        modalBox.classList.add('modo-editor');
+      }
+      if (modalVista) {
+        modalVista.style.display = 'none';
+      }
+      if (modalEditor) {
+        modalEditor.style.display = 'block';
+      }
+
+      renderizarEditorGrid();
+    }
+
+    if (gridEl) {
+      gridEl.addEventListener('click', function (e) {
+        var target = e.target;
+        while (target && target !== gridEl && !target.getAttribute('data-action')) {
+          target = target.parentElement;
+        }
+        if (!target || target === gridEl) {
+          return;
+        }
+        var action = target.getAttribute('data-action');
+        var sIdx = parseInt(target.getAttribute('data-string-idx'), 10);
+        if (isNaN(sIdx) || sIdx < 0 || sIdx > 5) {
+          return;
+        }
+        ocultarMensajesEditor();
+
+        if (action === 'toggle-open') {
+          if (editorEstado.trastes[sIdx] === 0) {
+            editorEstado.trastes[sIdx] = -1;
+          } else {
+            editorEstado.trastes[sIdx] = 0;
+          }
+          editorEstado.dedos[sIdx] = 0;
+          renderizarEditorGrid();
+        } else if (action === 'toggle-fret') {
+          var fNum = parseInt(target.getAttribute('data-fret-num'), 10);
+          if (isNaN(fNum)) {
+            return;
+          }
+          if (editorEstado.trastes[sIdx] === fNum) {
+            if (editorEstado.dedoActivo > 0 && editorEstado.dedos[sIdx] !== editorEstado.dedoActivo) {
+              editorEstado.dedos[sIdx] = editorEstado.dedoActivo;
+            } else {
+              editorEstado.trastes[sIdx] = -1;
+              editorEstado.dedos[sIdx] = 0;
+            }
+          } else {
+            editorEstado.trastes[sIdx] = fNum;
+            editorEstado.dedos[sIdx] = editorEstado.dedoActivo;
+          }
+          renderizarEditorGrid();
+        }
+      });
+    }
+
+    function cambiarTrasteInicial(delta) {
+      var nuevoBase = editorEstado.baseFret + delta;
+      if (nuevoBase < 1 || nuevoBase > 20) {
+        return;
+      }
+      var diff = nuevoBase - editorEstado.baseFret;
+      for (var i = 0; i < 6; i++) {
+        if (editorEstado.trastes[i] > 0) {
+          var desplazado = editorEstado.trastes[i] + diff;
+          if (desplazado < nuevoBase) {
+            desplazado = nuevoBase;
+          } else if (desplazado > nuevoBase + 3) {
+            desplazado = nuevoBase + 3;
+          }
+          editorEstado.trastes[i] = desplazado;
+        }
+      }
+      editorEstado.baseFret = nuevoBase;
+      ocultarMensajesEditor();
+      renderizarEditorGrid();
+    }
+
+    if (btnTrasteMenos) {
+      btnTrasteMenos.addEventListener('click', function () {
+        cambiarTrasteInicial(-1);
+      });
+    }
+
+    if (btnTrasteMas) {
+      btnTrasteMas.addEventListener('click', function () {
+        cambiarTrasteInicial(1);
+      });
+    }
+
+    if (btnLimpiar) {
+      btnLimpiar.addEventListener('click', function () {
+        editorEstado.trastes = [-1, -1, -1, -1, -1, -1];
+        editorEstado.dedos = [0, 0, 0, 0, 0, 0];
+        editorEstado.baseFret = 1;
+        ocultarMensajesEditor();
+        renderizarEditorGrid();
+      });
+    }
+
+    if (dedosPillsWrap) {
+      dedosPillsWrap.addEventListener('click', function (e) {
+        var btn = e.target;
+        if (!btn || !btn.getAttribute('data-dedo')) {
+          return;
+        }
+        var dVal = parseInt(btn.getAttribute('data-dedo'), 10);
+        if (isNaN(dVal)) {
+          return;
+        }
+        editorEstado.dedoActivo = dVal;
+        var pills = dedosPillsWrap.querySelectorAll('.editor-dedo-pill');
+        for (var i = 0; i < pills.length; i++) {
+          if (pills[i] === btn) {
+            pills[i].classList.add('active');
+          } else {
+            pills[i].classList.remove('active');
+          }
+        }
+      });
+    }
+
+    if (btnAbrirEditor) {
+      btnAbrirEditor.addEventListener('click', function (e) {
+        e.preventDefault();
+        abrirEditorFigura();
+      });
+    }
+
+    if (btnCancelarEditor) {
+      btnCancelarEditor.addEventListener('click', function (e) {
+        e.preventDefault();
+        activarModoVista();
+        if (estadoActual && estadoActual.data) {
+          mostrarDiagramaEnModal(estadoActual.data, estadoActual.contexto, false);
+        }
+      });
+    }
+
+    function invalidarCacheCancion(cancionId, root, modNorm, bass) {
+      var prefijo = 'song|' + cancionId + '|';
+      var keys = [];
+      for (var k in songDiagramCache) {
+        if (Object.prototype.hasOwnProperty.call(songDiagramCache, k)) {
+          if (k.indexOf(prefijo) === 0) {
+            keys.push(k);
+          }
+        }
+      }
+      for (var i = 0; i < keys.length; i++) {
+        delete songDiagramCache[keys[i]];
+      }
+    }
+
+    function actualizarChipsPagina(root, modNorm, bass, esPersonalizada, disponible) {
+      var bassStr = (bass !== null && bass !== undefined) ? String(bass) : '';
+      var chips = document.querySelectorAll('.acorde-chip-btn');
+      for (var i = 0; i < chips.length; i++) {
+        var ch = chips[i];
+        var r = ch.getAttribute('data-root');
+        var mn = ch.getAttribute('data-mod-norm');
+        var b = ch.getAttribute('data-bass') || '';
+        if (r === String(root) && mn === String(modNorm) && b === bassStr) {
+          if (esPersonalizada) {
+            ch.classList.add('es-personalizada');
+            if (!ch.querySelector('.acorde-chip-dot')) {
+              var dot = document.createElement('span');
+              dot.className = 'acorde-chip-dot';
+              dot.title = 'Figura personalizada para esta canción';
+              ch.appendChild(dot);
+            }
+          } else {
+            ch.classList.remove('es-personalizada');
+            var oldDot = ch.querySelector('.acorde-chip-dot');
+            if (oldDot && oldDot.parentNode) {
+              oldDot.parentNode.removeChild(oldDot);
+            }
+          }
+          var miss = ch.querySelector('.acorde-chip-missing');
+          if (disponible && miss && miss.parentNode) {
+            miss.parentNode.removeChild(miss);
+          } else if (!disponible && !miss) {
+            var spanMiss = document.createElement('span');
+            spanMiss.className = 'acorde-chip-missing';
+            spanMiss.textContent = '+';
+            ch.appendChild(spanMiss);
+          }
+        }
+      }
+    }
+
+    function guardarFiguraServidor() {
+      if (!estadoActual || !estadoActual.contexto || !estadoActual.contexto.cancionId) {
+        return;
+      }
+      if (navigator.onLine === false) {
+        mostrarErrorEditor('Esta acción necesita conexión a internet para guardar la figura.');
+        return;
+      }
+
+      var tieneSonido = false;
+      for (var i = 0; i < 6; i++) {
+        if (editorEstado.trastes[i] >= 0) {
+          tieneSonido = true;
+          break;
+        }
+      }
+      if (!tieneSonido) {
+        mostrarErrorEditor('Marca al menos una cuerda abierta (0) o un traste pisado.');
+        return;
+      }
+
+      var ctx = estadoActual.contexto;
+      var dataPrev = estadoActual.data;
+      var payload = {
+        root: dataPrev.root,
+        mod: dataPrev.mod || '',
+        bass: (dataPrev.bass !== null && dataPrev.bass !== undefined) ? dataPrev.bass : null,
+        notacion: ctx.notacion || 'american',
+        base_fret: editorEstado.baseFret,
+        trastes: editorEstado.trastes,
+        dedos: editorEstado.dedos
+      };
+
+      if (btnGuardarFigura) {
+        btnGuardarFigura.disabled = true;
+        btnGuardarFigura.textContent = 'Guardando...';
+      }
+      ocultarMensajesEditor();
+
+      var xhr = new XMLHttpRequest();
+      xhr.open('POST', '/canciones/' + encodeURIComponent(ctx.cancionId) + '/figuras/guardar/', true);
+      xhr.setRequestHeader('Content-Type', 'application/json');
+      xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+      xhr.setRequestHeader('Accept', 'application/json');
+      xhr.setRequestHeader('X-CSRFToken', obtenerCsrfToken());
+
+      xhr.onreadystatechange = function () {
+        if (xhr.readyState === 4) {
+          if (btnGuardarFigura) {
+            btnGuardarFigura.disabled = false;
+            btnGuardarFigura.textContent = 'Guardar figura';
+          }
+          try {
+            var resp = JSON.parse(xhr.responseText);
+            if (xhr.status === 200 && resp.ok) {
+              invalidarCacheCancion(ctx.cancionId, resp.root, resp.mod, resp.bass);
+              actualizarChipsPagina(resp.root, resp.mod, resp.bass, true, true);
+              activarModoVista();
+              mostrarDiagramaEnModal(resp, ctx, 'Figura guardada para esta canción.');
+              var pagSvg = document.getElementById('pagina-diagrama-svg');
+              if (pagSvg && resp.svg) {
+                pagSvg.innerHTML = resp.svg;
+              }
+            } else {
+              mostrarErrorEditor(resp.error || 'No pudimos guardar la figura. Revisa las posiciones.');
+            }
+          } catch (err) {
+            mostrarErrorEditor('Ocurrió un error al guardar la figura. Intenta nuevamente.');
+          }
+        }
+      };
+
+      xhr.onerror = function () {
+        if (btnGuardarFigura) {
+          btnGuardarFigura.disabled = false;
+          btnGuardarFigura.textContent = 'Guardar figura';
+        }
+        mostrarErrorEditor('Error de conexión al guardar la figura.');
+      };
+
+      xhr.send(JSON.stringify(payload));
+    }
+
+    function restaurarFiguraServidor() {
+      if (!estadoActual || !estadoActual.contexto || !estadoActual.contexto.cancionId) {
+        return;
+      }
+      if (navigator.onLine === false) {
+        mostrarErrorEditor('Esta acción necesita conexión a internet.');
+        return;
+      }
+
+      var ctx = estadoActual.contexto;
+      var dataPrev = estadoActual.data;
+      var payload = {
+        root: dataPrev.root,
+        mod: dataPrev.mod || '',
+        bass: (dataPrev.bass !== null && dataPrev.bass !== undefined) ? dataPrev.bass : null,
+        notacion: ctx.notacion || 'american'
+      };
+
+      if (btnRestaurarFigura) {
+        btnRestaurarFigura.disabled = true;
+      }
+      ocultarMensajesEditor();
+
+      var xhr = new XMLHttpRequest();
+      xhr.open('POST', '/canciones/' + encodeURIComponent(ctx.cancionId) + '/figuras/restaurar/', true);
+      xhr.setRequestHeader('Content-Type', 'application/json');
+      xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+      xhr.setRequestHeader('Accept', 'application/json');
+      xhr.setRequestHeader('X-CSRFToken', obtenerCsrfToken());
+
+      xhr.onreadystatechange = function () {
+        if (xhr.readyState === 4) {
+          if (btnRestaurarFigura) {
+            btnRestaurarFigura.disabled = false;
+          }
+          try {
+            var resp = JSON.parse(xhr.responseText);
+            if (xhr.status === 200 && resp.ok) {
+              invalidarCacheCancion(ctx.cancionId, resp.root, resp.mod, resp.bass);
+              actualizarChipsPagina(resp.root, resp.mod, resp.bass, false, resp.disponible);
+              activarModoVista();
+              var msgExito = resp.disponible
+                ? 'Se restauró la figura general de Fogata.'
+                : 'Se eliminó la figura personalizada.';
+              mostrarDiagramaEnModal(resp, ctx, msgExito);
+              var pagSvg = document.getElementById('pagina-diagrama-svg');
+              if (pagSvg) {
+                pagSvg.innerHTML = resp.svg || '';
+              }
+            } else {
+              mostrarErrorEditor(resp.error || 'No se pudo restaurar la figura.');
+            }
+          } catch (err) {
+            mostrarErrorEditor('Ocurrió un error al restaurar la figura.');
+          }
+        }
+      };
+
+      xhr.send(JSON.stringify(payload));
+    }
+
+    if (btnGuardarFigura) {
+      btnGuardarFigura.addEventListener('click', function (e) {
+        e.preventDefault();
+        guardarFiguraServidor();
+      });
+    }
+
+    if (btnRestaurarFigura) {
+      btnRestaurarFigura.addEventListener('click', function (e) {
+        e.preventDefault();
+        restaurarFiguraServidor();
+      });
+    }
+
+    function mostrarDiagramaEnModal(data, contexto, mensajeExito) {
+      estadoActual = {
+        data: data,
+        contexto: contexto || {}
+      };
+      activarModoVista();
+
       if (modalTitulo) {
         modalTitulo.textContent = data.nombre || 'Diagrama';
+      }
+
+      if (modalBadgeCustom) {
+        modalBadgeCustom.style.display = data.es_personalizada ? 'inline-block' : 'none';
       }
 
       if (data.advertencia_afinacion && modalAlerta) {
         modalAlerta.style.display = 'block';
       } else if (modalAlerta) {
         modalAlerta.style.display = 'none';
+      }
+
+      if (modalNotaTransp) {
+        modalNotaTransp.style.display = data.es_transpuesto ? 'block' : 'none';
+      }
+
+      if (modalExito) {
+        if (mensajeExito) {
+          modalExito.textContent = mensajeExito;
+          modalExito.style.display = 'block';
+        } else {
+          modalExito.style.display = 'none';
+        }
       }
 
       if (data.disponible && data.svg && modalSvg) {
@@ -1191,15 +1911,41 @@
         }
       }
 
+      if (btnAbrirEditor) {
+        if (data.puede_editar && contexto && contexto.cancionId) {
+          btnAbrirEditor.textContent = data.disponible ? '✏️ Editar figura' : '＋ Crear figura';
+          btnAbrirEditor.style.display = 'inline-flex';
+        } else {
+          btnAbrirEditor.style.display = 'none';
+        }
+      }
+
       modal.style.display = 'flex';
     }
 
-    function solicitarDiagrama(effRoot, mod, effBass, notacion, cancionId) {
+    function solicitarDiagrama(effRoot, mod, effBass, notacion, cancionId, semitonos, shareToken, abrirDirectoEditor) {
       var bassKey = (effBass !== null && effBass !== undefined) ? effBass.toString() : '';
-      var cacheKey = effRoot + '|' + mod + '|' + bassKey + '|' + notacion;
+      var semiVal = (semitonos !== null && semitonos !== undefined && !isNaN(semitonos)) ? parseInt(semitonos, 10) : 0;
+      var tokVal = shareToken || '';
+      var globalKey = effRoot + '|' + mod + '|' + bassKey + '|' + notacion;
+      var songKey = 'song|' + (cancionId || '') + '|' + tokVal + '|' + semiVal + '|' + globalKey;
+      var contexto = {
+        cancionId: cancionId || '',
+        notacion: notacion,
+        semitonos: semiVal,
+        shareToken: tokVal
+      };
 
-      if (diagramCache[cacheKey]) {
-        mostrarDiagramaEnModal(diagramCache[cacheKey]);
+      if (cancionId && songDiagramCache[songKey]) {
+        mostrarDiagramaEnModal(songDiagramCache[songKey], contexto, false);
+        if (abrirDirectoEditor && songDiagramCache[songKey].puede_editar) {
+          abrirEditorFigura();
+        }
+        return;
+      }
+
+      if (!cancionId && diagramCache[globalKey]) {
+        mostrarDiagramaEnModal(diagramCache[globalKey], contexto, false);
         return;
       }
 
@@ -1207,10 +1953,14 @@
                 '&mod=' + encodeURIComponent(mod) +
                 '&bass=' + encodeURIComponent(bassKey) +
                 '&notacion=' + encodeURIComponent(notacion) +
+                '&semitonos=' + encodeURIComponent(semiVal) +
                 '&format=json';
 
       if (cancionId) {
         url += '&cancion_id=' + encodeURIComponent(cancionId);
+      }
+      if (tokVal) {
+        url += '&token=' + encodeURIComponent(tokVal);
       }
 
       // XHR clásico compatible con ES5 (Criterio 8)
@@ -1225,12 +1975,32 @@
             try {
               var resp = JSON.parse(xhr.responseText);
               if (resp.ok) {
-                diagramCache[cacheKey] = resp;
-                mostrarDiagramaEnModal(resp);
+                if (cancionId) {
+                  songDiagramCache[songKey] = resp;
+                } else {
+                  diagramCache[globalKey] = resp;
+                }
+                mostrarDiagramaEnModal(resp, contexto, false);
+                if (abrirDirectoEditor && resp.puede_editar) {
+                  abrirEditorFigura();
+                }
               }
             } catch (err) {
               // Silencioso ante JSON inválido
             }
+          } else if (xhr.status === 0 && diagramCache[globalKey]) {
+            // Fallback offline al catálogo general precargado
+            var offlineResp = {
+              ok: true,
+              disponible: diagramCache[globalKey].disponible,
+              nombre: diagramCache[globalKey].nombre,
+              svg: diagramCache[globalKey].svg,
+              es_personalizada: false,
+              tiene_predeterminada: true,
+              es_transpuesto: semiVal !== 0,
+              puede_editar: false
+            };
+            mostrarDiagramaEnModal(offlineResp, contexto, false);
           }
         }
       };
@@ -1238,11 +2008,11 @@
       xhr.send();
     }
 
-    function manejarSeleccionAcorde(el, e) {
+    function manejarSeleccionAcordeDesdeContenedor(contenedorEl, el, e) {
       var acordeSpan = null;
-      if (el && el.className && el.className.indexOf('acorde') !== -1) {
+      if (el && el.className && typeof el.className === 'string' && el.className.indexOf('acorde') !== -1) {
         acordeSpan = el;
-      } else if (el && el.parentElement && el.parentElement.className && el.parentElement.className.indexOf('acorde') !== -1) {
+      } else if (el && el.parentElement && el.parentElement.className && typeof el.parentElement.className === 'string' && el.parentElement.className.indexOf('acorde') !== -1) {
         acordeSpan = el.parentElement;
       } else if (el && el.querySelector && el.querySelector('.acorde')) {
         acordeSpan = el.querySelector('.acorde');
@@ -1280,34 +2050,77 @@
       }
 
       // Transposición y notación activa (Criterios 10 y 11)
-      var semitonos = parseInt(letraEl.getAttribute('data-semitonos') || '0', 10);
+      var semitonos = parseInt(contenedorEl.getAttribute('data-semitonos') || '0', 10);
       if (isNaN(semitonos)) {
         semitonos = 0;
       }
 
-      var notacion = letraEl.getAttribute('data-notacion') || 'american';
+      var notacion = contenedorEl.getAttribute('data-notacion') || 'american';
       if (notacion === 'original') {
         var origText = acordeSpan.getAttribute('data-original') || '';
         notacion = /^(Do|Re|Mi|Fa|Sol|La|Si)/i.test(origText) ? 'latin' : 'american';
       }
 
-      var cancionId = letraEl.getAttribute('data-cancion-id') || '';
+      var cancionId = contenedorEl.getAttribute('data-cancion-id') || '';
+      var shareToken = contenedorEl.getAttribute('data-share-token') || '';
 
       // Criterio 10: Pitch efectivo ya calculado
       var effRoot = ((rootOrig + semitonos) % 12 + 12) % 12;
       var effBass = (bassOrig !== null) ? (((bassOrig + semitonos) % 12 + 12) % 12) : null;
 
-      solicitarDiagrama(effRoot, mod, effBass, notacion, cancionId);
+      solicitarDiagrama(effRoot, mod, effBass, notacion, cancionId, semitonos, shareToken, false);
     }
 
-    letraEl.addEventListener('click', function (e) {
-      manejarSeleccionAcorde(e.target, e);
-    });
+    if (letraEl) {
+      letraEl.addEventListener('click', function (e) {
+        manejarSeleccionAcordeDesdeContenedor(letraEl, e.target, e);
+      });
 
-    letraEl.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' || e.keyCode === 13 || e.key === ' ' || e.keyCode === 32) {
-        manejarSeleccionAcorde(e.target, e);
+      letraEl.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.keyCode === 13 || e.key === ' ' || e.keyCode === 32) {
+          manejarSeleccionAcordeDesdeContenedor(letraEl, e.target, e);
+        }
+      });
+    }
+
+    if (previewLetraEl) {
+      previewLetraEl.addEventListener('click', function (e) {
+        manejarSeleccionAcordeDesdeContenedor(previewLetraEl, e.target, e);
+      });
+
+      previewLetraEl.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.keyCode === 13 || e.key === ' ' || e.keyCode === 32) {
+          manejarSeleccionAcordeDesdeContenedor(previewLetraEl, e.target, e);
+        }
+      });
+    }
+
+    // Delegación para chips de acordes en detalle, edición y sesiones compartidas
+    document.addEventListener('click', function (e) {
+      var target = e.target;
+      while (target && target !== document && (!target.getAttribute || target.getAttribute('data-acorde-trigger') !== '1')) {
+        target = target.parentElement;
       }
+      if (!target || target === document) {
+        return;
+      }
+      e.preventDefault();
+      var r = parseInt(target.getAttribute('data-root'), 10);
+      if (isNaN(r)) {
+        return;
+      }
+      var m = target.getAttribute('data-mod') || '';
+      var bAttr = target.getAttribute('data-bass');
+      var bVal = (bAttr !== null && bAttr !== '') ? parseInt(bAttr, 10) : null;
+      if (isNaN(bVal)) {
+        bVal = null;
+      }
+      var notac = target.getAttribute('data-notacion') || 'american';
+      var cid = target.getAttribute('data-cancion-id') || '';
+      var tok = target.getAttribute('data-share-token') || '';
+      var directEdit = target.getAttribute('data-direct-edit') === '1';
+
+      solicitarDiagrama(r, m, bVal, notac, cid, 0, tok, directEdit);
     });
   }
 

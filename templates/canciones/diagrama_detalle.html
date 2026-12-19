@@ -11,6 +11,18 @@
   </div>
 
   <div class="card" style="padding: 30px 20px; background-color: #1c1c1c; border: 1px solid #333333; border-radius: 10px;">
+    {% if info.es_personalizada %}
+      <div style="margin-bottom: 10px;">
+        <span class="diagrama-badge-custom">Personalizada para esta canción</span>
+      </div>
+    {% endif %}
+
+    {% if info.es_transpuesto %}
+      <div class="diagrama-nota-info">
+        Transposición temporal activa: se muestra la figura estándar para este tono. Vuelve al tono original para editar figuras de esta canción.
+      </div>
+    {% endif %}
+
     {% if info.advertencia_afinacion %}
       <div style="background-color: #2a2010; border-left: 3px solid #ff9800; color: #ffb74d; padding: 8px 12px; margin-bottom: 16px; font-size: 0.85rem; text-align: left;">
         ⚠️ {{ info.advertencia_afinacion }}
@@ -18,11 +30,11 @@
     {% endif %}
 
     {% if info.disponible %}
-      <div style="display: flex; justify-content: center; margin: 10px 0;">
+      <div id="pagina-diagrama-svg" style="display: flex; justify-content: center; margin: 10px 0;">
         {{ info.svg|safe }}
       </div>
     {% else %}
-      <div style="padding: 20px 10px;">
+      <div id="pagina-diagrama-svg" style="padding: 20px 10px;">
         <h2 style="color: #ff9800; font-size: 1.8rem; margin-bottom: 12px; font-family: var(--font-mono);">
           {{ info.nombre }}
         </h2>
@@ -32,11 +44,41 @@
       </div>
     {% endif %}
 
-    <div style="margin-top: 24px;">
-      <a href="{{ return_url }}" class="btn btn-primary" style="min-width: 180px;">
+    <div style="margin-top: 24px; display: flex; flex-direction: column; gap: 10px; align-items: center;">
+      {% if puede_editar and cancion %}
+        <button type="button"
+                id="btn-editar-figura-pagina"
+                class="btn btn-primary"
+                style="min-width: 200px;"
+                data-acorde-trigger="1"
+                data-direct-edit="1"
+                data-root="{{ root }}"
+                data-mod="{{ mod }}"
+                data-bass="{{ bajo_pitch }}"
+                data-notacion="{{ notacion }}"
+                data-cancion-id="{{ cancion.pk }}">
+          {% if info.disponible %}✏️ Editar figura{% else %}＋ Crear figura{% endif %}
+        </button>
+
+        {% if info.es_personalizada %}
+          <form method="post" action="{% url 'canciones:restaurar_figura_acorde' cancion.pk %}" style="margin: 0;">
+            {% csrf_token %}
+            <input type="hidden" name="root" value="{{ root }}">
+            <input type="hidden" name="mod" value="{{ mod }}">
+            <input type="hidden" name="bass" value="{{ bajo_pitch }}">
+            <input type="hidden" name="notacion" value="{{ notacion }}">
+            <button type="submit" class="btn btn-secondary btn-sm">
+              Restaurar figura general
+            </button>
+          </form>
+        {% endif %}
+      {% endif %}
+
+      <a href="{{ return_url }}" class="btn btn-secondary" style="min-width: 200px;">
         ← Volver a la canción
       </a>
     </div>
   </div>
 </div>
+{% include 'canciones/_modal_diagrama.html' %}
 {% endblock %}

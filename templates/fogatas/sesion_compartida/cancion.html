@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load cancion_tags %}
 
 {% block title %}{{ cancion.titulo }} — Letra — {{ fogata.nombre }}{% endblock %}
 
@@ -38,6 +39,32 @@
         {{ cancion.artista }}
       </p>
     {% endif %}
+
+    {% acordes_con_figuras cancion as acordes_figuras %}
+    {% if acordes_figuras %}
+      <div style="margin-top: 12px;">
+        <span style="display: block; font-size: 0.8rem; color: var(--text-dim); margin-bottom: 4px;">
+          Acordes de la canción (toca para ver la figura):
+        </span>
+        <div class="acordes-chips-list" aria-label="Acordes de la canción">
+          {% for ac in acordes_figuras %}
+            <a href="{% url 'canciones:ver_diagrama' %}?root={{ ac.root }}&mod={{ ac.mod|urlencode }}&bass={{ ac.bass }}&notacion={{ ac.notacion }}&cancion_id={{ cancion.pk }}&token={{ sesion.token }}"
+               class="acorde-chip-btn{% if ac.es_personalizada %} es-personalizada{% endif %}"
+               data-acorde-trigger="1"
+               data-root="{{ ac.root }}"
+               data-mod="{{ ac.mod }}"
+               data-mod-norm="{{ ac.mod_norm }}"
+               data-bass="{{ ac.bass }}"
+               data-notacion="{{ ac.notacion }}"
+               data-cancion-id="{{ cancion.pk }}"
+               data-share-token="{{ sesion.token }}"
+               title="Ver figura de {{ ac.nombre }}">
+              <span>{{ ac.nombre }}</span>
+            </a>
+          {% endfor %}
+        </div>
+      </div>
+    {% endif %}
   </header>
 
   <!-- Letra en Columna Única con Wrapping Fluido para Celulares -->
@@ -52,4 +79,5 @@
     </a>
   </div>
 </div>
+{% include 'canciones/_modal_diagrama.html' %}
 {% endblock %}

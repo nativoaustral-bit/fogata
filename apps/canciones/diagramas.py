@@ -5,16 +5,21 @@ validadas musicalmente en afinación estándar EADGBE.
 Cero dependencias externas. Cero CDNs.
 """
 
+import re
 from dataclasses import dataclass
-from typing import List, Optional, Tuple, Set, Dict
+from typing import List, Optional, Tuple, Set, Dict, Any
 from django.utils.html import escape
 from django.utils.safestring import mark_safe
 
 from apps.canciones.parser import (
+    PATRON_MODIFICADOR,
     pitch_class_a_nota,
     obtener_pitch_class,
     validar_token_acorde
 )
+
+REGEX_MODIFICADOR_COMPLETO = re.compile(rf'^{PATRON_MODIFICADOR}$')
+MODIFICADORES_EXTRA_VALIDOS = {'', 'minor', 'o'}
 
 
 # =============================================================================
@@ -609,19 +614,138 @@ def es_afinacion_estandar(afinacion: Optional[str]) -> bool:
     return any(p in a_limpia for p in ['estándar', 'estandar', 'standard', 'eadgbe'])
 
 
+def validar_modificador_acorde(mod: str) -> bool:
+    """
+    Valida que el modificador pertenezca al vocabulario musical formal del parser.
+    Rechaza cadenas arbitrarias, inyección HTML o texto no musical.
+    """
+    if mod is None:
+        return True
+    m = mod.strip()
+    if len(m) > 32:
+        return False
+    if m in MODIFICADORES_EXTRA_VALIDOS:
+        return True
+    return bool(REGEX_MODIFICADOR_COMPLETO.match(m))
+
+
+def _es_entero_estricto(valor: Any) -> bool:
+    """Retorna True únicamente si valor es int (descartando bool)."""
+    return isinstance(valor, int) and not isinstance(valor, bool)
+
+
+def validar_datos_figura(
+    trastes: Any,
+    base_fret: Any = 1,
+    dedos: Any = None,
+    cejilla: Any = None
+) -> Tuple[bool, Optional[DigitacionAcorde], str]:
+    """
+    Valida estructuralmente una figura personalizada enviada desde el cliente.
+    No exige teoría musical (permite afinaciones alternativas, voicings parciales
+    o digitaciones personales), pero garantiza integridad de tipos, rangos y
+    ausencia de datos arbitrarios.
+    """
+    if not _es_entero_estricto(base_fret) or base_fret < 1 or base_fret > 20:
+        return False, None, "El traste inicial debe ser un número entero entre 1 y 20."
+
+    if not isinstance(trastes, list) or len(trastes) != 6:
+        return False, None, "Debes enviar exactamente 6 valores de trastes (de 6ª a 1ª cuerda)."
+
+    trastes_validos: List[int] = []
+    for idx, t in enumerate(trastes):
+        if not _es_entero_estricto(t):
+            return False, None, f"El valor de la cuerda {6 - idx}ª no es válido."
+        if t in (-1, 0):
+            trastes_validos.append(t)
+        elif base_fret <= t <= base_fret + 3:
+            trastes_validos.append(t)
+        else:
+            return (
+                False,
+                None,
+                f"El traste {t} en la cuerda {6 - idx}ª está fuera del rango visible ({base_fret} a {base_fret + 3})."
+            )
+
+    if not any(t >= 0 for t in trastes_validos):
+        return False, None, "Marca al menos una cuerda abierta (0) o un traste pisado."
+
+    dedos_validos: Optional[List[int]] = None
+    if dedos is not None and dedos != []:
+        if not isinstance(dedos, list) or len(dedos) != 6:
+            return False, None, "Si indicas dedos, deben ser exactamente 6 valores (0 a 4)."
+        lista_dedos: List[int] = []
+        for idx, d in enumerate(dedos):
+            if not _es_entero_estricto(d) or d < 0 or d > 4:
+                return False, None, f"El dedo indicado para la cuerda {6 - idx}ª debe estar entre 0 y 4."
+            # Solo tiene sentido indicar dedo en trastes pisados (> 0)
+            lista_dedos.append(d if trastes_validos[idx] > 0 else 0)
+        if any(d > 0 for d in lista_dedos):
+            dedos_validos = lista_dedos
+
+    cejilla_valida: Optional[Tuple[int, int, int]] = None
+    if cejilla is not None and cejilla != []:
+        if not isinstance(cejilla, (list, tuple)) or len(cejilla) != 3:
+            return False, None, "La cejilla debe indicar [traste, cuerda_desde, cuerda_hasta]."
+        c_traste, c_desde, c_hasta = cejilla
+        if not (_es_entero_estricto(c_traste) and _es_entero_estricto(c_desde) and _es_entero_estricto(c_hasta)):
+            return False, None, "Los valores de la cejilla deben ser números enteros."
+        if not (base_fret <= c_traste <= base_fret + 3):
+            return False, None, "El traste de la cejilla debe estar dentro del rango visible del diagrama."
+        if not (2 <= c_desde <= 6 and 1 <= c_hasta <= 5 and c_desde > c_hasta):
+            return False, None, "La cejilla debe abarcar al menos dos cuerdas (ej: de 6ª a 1ª)."
+        cejilla_valida = (c_traste, c_desde, c_hasta)
+
+    digitacion = DigitacionAcorde(
+        trastes=trastes_validos,
+        dedos=dedos_validos,
+        base_fret=base_fret,
+        cejilla=cejilla_valida
+    )
+    return True, digitacion, ""
+
+
+def serializar_digitacion(digitacion: Optional[DigitacionAcorde]) -> Dict[str, Any]:
+    """
+    Serializa una DigitacionAcorde a un diccionario JSON seguro para el editor visual.
+    Si es None, devuelve un diagrama vacío listo para crear desde cero.
+    """
+    if digitacion is None:
+        return {
+            'trastes': [-1, -1, -1, -1, -1, -1],
+            'base_fret': 1,
+            'dedos': [0, 0, 0, 0, 0, 0],
+            'cejilla': None,
+        }
+    dedos = list(digitacion.dedos) if digitacion.dedos and len(digitacion.dedos) == 6 else [0, 0, 0, 0, 0, 0]
+    cejilla = list(digitacion.cejilla) if digitacion.cejilla else None
+    return {
+        'trastes': list(digitacion.trastes),
+        'base_fret': int(digitacion.base_fret),
+        'dedos': dedos,
+        'cejilla': cejilla,
+    }
+
+
 def obtener_info_diagrama(
     pitch_raiz: int,
     modificador: str = '',
     bajo_pitch: Optional[int] = None,
     notacion: str = 'american',
     usar_bemoles: bool = False,
-    afinacion: Optional[str] = None
-) -> Dict[str, object]:
+    afinacion: Optional[str] = None,
+    digitacion_personalizada: Optional[DigitacionAcorde] = None,
+    semitonos: int = 0
+) -> Dict[str, Any]:
     """
     Resuelve el diagrama del acorde solicitado de forma segura.
-    Genera el nombre musicalmente coherente desde el servidor (Criterio 7).
-    Si no hay posición, retorna mensaje exacto (Criterio 19).
-    Si la afinación no es estándar, incluye advertencia discreta (Criterio 5).
+    Prioridad (en tono original, semitonos == 0):
+      1. Figura personalizada de la canción (si existe).
+      2. Figura del catálogo general de Fogata.
+      3. Sin figura disponible (permite al propietario crearla).
+    Si la canción está transpuesta (semitonos != 0), NO se aplica la figura
+    personalizada de la tonalidad original; se utiliza la figura estándar del
+    acorde resultante manteniendo intacta la personalización original.
     """
     mod_norm = normalizar_modificador(modificador)
 
@@ -634,7 +758,17 @@ def obtener_info_diagrama(
 
     nombre_completo = f"{nombre_raiz}{mod_norm}{nombre_bajo}"
 
-    digitacion = buscar_digitacion(pitch_raiz, mod_norm, bajo_pitch)
+    digitacion_estandar = buscar_digitacion(pitch_raiz, mod_norm, bajo_pitch)
+    tiene_predeterminada = digitacion_estandar is not None
+
+    es_transpuesto = (semitonos != 0)
+    es_personalizada = False
+
+    if not es_transpuesto and digitacion_personalizada is not None:
+        digitacion = digitacion_personalizada
+        es_personalizada = True
+    else:
+        digitacion = digitacion_estandar
 
     es_estandar = es_afinacion_estandar(afinacion)
     advertencia_afinacion = ""
@@ -647,7 +781,12 @@ def obtener_info_diagrama(
             'nombre': nombre_completo,
             'svg': None,
             'mensaje': "Diagrama aún no disponible para este acorde.",
-            'advertencia_afinacion': advertencia_afinacion
+            'advertencia_afinacion': advertencia_afinacion,
+            'es_personalizada': False,
+            'tiene_predeterminada': False,
+            'es_transpuesto': es_transpuesto,
+            'mod_normalizado': mod_norm,
+            'digitacion': serializar_digitacion(None),
         }
 
     svg = generar_svg_acorde(digitacion, nombre_mostrar=nombre_completo)
@@ -657,5 +796,97 @@ def obtener_info_diagrama(
         'nombre': nombre_completo,
         'svg': svg,
         'mensaje': "",
-        'advertencia_afinacion': advertencia_afinacion
+        'advertencia_afinacion': advertencia_afinacion,
+        'es_personalizada': es_personalizada,
+        'tiene_predeterminada': tiene_predeterminada,
+        'es_transpuesto': es_transpuesto,
+        'mod_normalizado': mod_norm,
+        'digitacion': serializar_digitacion(digitacion),
     }
+
+
+def extraer_acordes_con_figuras(
+    cancion,
+    semitonos: int = 0,
+    notacion: str = 'original'
+) -> List[Dict[str, Any]]:
+    """
+    Extrae los acordes únicos de una canción junto a sus metadatos musicales
+    (root, mod, bass, nombre visible) e indica si tienen figura personalizada
+    en esta canción o figura en el catálogo general de Fogata.
+    """
+    from apps.canciones.parser import (
+        parse_cancion,
+        determinar_preferencia_alteraciones,
+        transponer_y_formatear_token,
+    )
+
+    contenido = getattr(cancion, 'contenido', '') or ''
+    tonalidad = getattr(cancion, 'tonalidad', None)
+    semitonos_val = max(-6, min(6, int(semitonos or 0)))
+    usar_bemoles = determinar_preferencia_alteraciones(contenido, tonalidad, semitonos_val)
+
+    # Mapa rápido de figuras personalizadas de esta canción (una sola consulta)
+    figuras_map: Dict[Tuple[int, str, int], Any] = {}
+    if getattr(cancion, 'pk', None) and semitonos_val == 0:
+        for fig in cancion.figuras_personalizadas.all():
+            figuras_map[(fig.pitch_raiz, fig.modificador, fig.bajo_pitch)] = fig
+
+    lineas = parse_cancion(contenido)
+    vistos: Set[Tuple[int, str, int]] = set()
+    resultado: List[Dict[str, Any]] = []
+
+    for linea in lineas:
+        for tok in linea.tokens_acorde:
+            pitch_raiz = obtener_pitch_class(tok.nota_raiz, tok.alteracion)
+            if pitch_raiz is None:
+                continue
+            eff_root = (pitch_raiz + semitonos_val) % 12
+            mod_norm = normalizar_modificador(tok.modificador)
+
+            eff_bass: Optional[int] = None
+            if tok.bajo_slash:
+                val_b = validar_token_acorde(tok.bajo_slash)
+                if val_b:
+                    pb = obtener_pitch_class(val_b[0], val_b[1])
+                    if pb is not None:
+                        eff_bass = (pb + semitonos_val) % 12
+
+            bass_key = eff_bass if eff_bass is not None else -1
+            clave = (eff_root, mod_norm, bass_key)
+            if clave in vistos:
+                continue
+            vistos.add(clave)
+
+            nombre_mostrar = transponer_y_formatear_token(
+                tok,
+                semitonos=semitonos_val,
+                usar_bemoles=usar_bemoles,
+                notacion=notacion
+            )
+
+            es_personalizada = (semitonos_val == 0 and clave in figuras_map)
+            tiene_estandar = buscar_digitacion(eff_root, mod_norm, eff_bass) is not None
+
+            # Notación efectiva para solicitar diagrama
+            notacion_efectiva = notacion
+            if notacion_efectiva == 'original':
+                notacion_efectiva = (
+                    'latin'
+                    if tok.nota_raiz.capitalize() in ('Do', 'Re', 'Mi', 'Fa', 'Sol', 'La', 'Si')
+                    else 'american'
+                )
+
+            resultado.append({
+                'nombre': nombre_mostrar,
+                'original': tok.texto_original,
+                'root': eff_root,
+                'mod': tok.modificador,
+                'mod_norm': mod_norm,
+                'bass': eff_bass if eff_bass is not None else '',
+                'notacion': notacion_efectiva,
+                'es_personalizada': es_personalizada,
+                'tiene_diagrama': es_personalizada or tiene_estandar,
+            })
+
+    return resultado

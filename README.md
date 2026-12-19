@@ -8,7 +8,7 @@ Fogata es una plataforma web y atril digital interactivo diseñado para músicos
 
 [![Django](https://img.shields.io/badge/Django-5.2%20LTS-092E20?style=flat-square&logo=django)](https://www.djangoproject.com/)
 [![Python](https://img.shields.io/badge/Python-3.12+-3776AB?style=flat-square&logo=python)](https://www.python.org/)
-[![Tests](https://img.shields.io/badge/Tests-233%20passed%20(100%25)-brightgreen?style=flat-square)](#-validación-rápida)
+[![Tests](https://img.shields.io/badge/Tests-241%20passed%20(100%25)-brightgreen?style=flat-square)](#-validación-rápida)
 [![Producción](https://img.shields.io/badge/Producción-fogata.humm.cl-success?style=flat-square)](https://fogata.humm.cl)
 
 ---
@@ -59,9 +59,11 @@ Funcionalidades operativas y verificadas en la suite de pruebas y en producción
   * Ejecución client-side instantánea (<2 ms) en el DOM y fallback server-side accesible.
 * **Notación Musical C ↔ Do:**
   * Alternancia instantánea con un clic entre notación anglosajona (`C, D, E...`) y latina (`Do, Re, Mi...`).
-* **Diagramas de Acordes SVG:**
+* **Diagramas de Acordes SVG y Editor de Figuras por Canción:**
   * Generador procedural nativo en Python de diagramas vectoriales SVG para guitarra en afinación estándar EADGBE (cero librerías pesadas o CDNs).
-  * Panel interactivo para inspeccionar la digitación de cualquier acorde pulsándolo en el atril.
+  * Panel interactivo para inspeccionar la digitación de cualquier acorde pulsándolo en la ficha, en el editor de acordes, en el atril o en sesiones compartidas (solo lectura para invitados).
+  * **Editor visual por canción (`FiguraAcordeCancion`):** Permite al propietario crear figuras inexistentes o personalizar cualquier acorde exclusivamente para esa canción (6 cuerdas, cuerda abierta `0`, silenciada `X`, traste inicial superior y dedos opcionales `1–4`), con vista previa SVG inmediata y restauración a la figura general de Fogata sin modificar el catálogo global ni otras canciones. Disponible en Fogata Gratis y Pro.
+  * **Transposición segura:** Al transponer temporalmente una canción (`semitonos != 0`), se muestra la figura estándar del acorde resultante sin aplicar figuras personalizadas de otra tonalidad y conservando intacta la configuración original. Totalmente compatible con notación `C ↔ Do`.
 * **Entrena tu oído (Entrenamiento Auditivo para Guitarra):**
   * Módulo dedicado para guitarristas basado en el principio: *«El objetivo de Fogata es ayudarte a necesitar cada vez menos Fogata mientras tocas»*.
   * Secuencia de aprendizaje: **Escuchar → Buscar en la guitarra → Reconocer → Revelar → Comprender → Recordar**.
@@ -119,9 +121,9 @@ FOGATA/
 │   ├── canciones/             # Motor musical, parser de acordes, transposición, diagramas SVG y atril
 │   │   ├── diagramas.py       # Generador procedural de diagramas SVG de guitarra
 │   │   ├── forms.py           # Formulario de creación/edición con sanitización automática
-│   │   ├── models.py          # Modelo Cancion con contenido íntegro y tono base
+│   │   ├── models.py          # Modelos Cancion (contenido íntegro) y FiguraAcordeCancion (figuras por canción)
 │   │   ├── parser.py          # Detección formal de acordes, compensación espacial y transposición
-│   │   ├── tests.py           # Suite exhaustiva de pruebas unitarias y musicales (79 tests)
+│   │   ├── tests.py           # Suite exhaustiva de pruebas unitarias y musicales (87 tests)
 │   │   └── views.py           # CRUD de repertorio, atril /tocar/ y edición rápida de acordes
 │   │
 │   ├── core/                  # Autenticación, perfiles, planes freemium, middleware y PWA
@@ -402,11 +404,11 @@ source .venv/bin/activate
 # 1. Comprobación de configuración Django
 python manage.py check
 
-# 2. Ejecutar la suite completa de pruebas unitarias e integración (233 tests)
+# 2. Ejecutar la suite completa de pruebas unitarias e integración (241 tests)
 python manage.py test
 
 # 3. Ejecutar pruebas de módulos específicos
-python manage.py test apps.canciones      # Motor musical, parser, diagramas (79 tests)
+python manage.py test apps.canciones      # Motor musical, parser, diagramas, figuras por canción (87 tests)
 python manage.py test apps.entrenamiento  # Entrena tu oído, notas, acordes, Pro (21 tests)
 python manage.py test apps.pagos          # Pasarela Flow, webhooks, reconciliación (30 tests)
 python manage.py test apps.core           # Autenticación, planes, límites, login (37 tests)

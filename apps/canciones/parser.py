@@ -6,6 +6,7 @@ y la generación segura de HTML en tiempo de renderizado.
 """
 
 import re
+from urllib.parse import quote
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 from django.utils.html import escape
@@ -785,7 +786,7 @@ def render_linea_html(
 
                     params = [
                         f"root={eff_root}",
-                        f"mod={data_mod}",
+                        f"mod={quote(token.modificador, safe='')}",
                         f"bass={eff_bass}",
                         f"notacion={'latin' if notacion == 'latin' else 'american'}",
                         f"semitonos={semitonos}",

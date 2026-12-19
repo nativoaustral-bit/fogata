@@ -63,13 +63,33 @@
       </div>
     </div>
 
-    {% acordes_de_cancion cancion as acordes_lista %}
-    {% if acordes_lista %}
+    {% acordes_con_figuras cancion as acordes_figuras %}
+    {% if acordes_figuras %}
       <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-color);">
-        <span style="color: var(--text-dim); font-size: 0.85rem; display: block; margin-bottom: 4px;">Acordes de esta canción:</span>
-        <p style="color: var(--color-flame); font-weight: 600; font-family: var(--font-mono); font-size: 1rem;">
-          {{ acordes_lista|join:" · " }}
-        </p>
+        <span style="color: var(--text-dim); font-size: 0.85rem; display: block; margin-bottom: 6px;">
+          Acordes de esta canción <span style="color: var(--text-muted); font-size: 0.8rem;">(toca uno para ver o editar su figura)</span>:
+        </span>
+        <div class="acordes-chips-list" aria-label="Acordes de esta canción">
+          {% for ac in acordes_figuras %}
+            <a href="{% url 'canciones:ver_diagrama' %}?root={{ ac.root }}&mod={{ ac.mod|urlencode }}&bass={{ ac.bass }}&notacion={{ ac.notacion }}&cancion_id={{ cancion.pk }}"
+               class="acorde-chip-btn{% if ac.es_personalizada %} es-personalizada{% endif %}"
+               data-acorde-trigger="1"
+               data-root="{{ ac.root }}"
+               data-mod="{{ ac.mod }}"
+               data-mod-norm="{{ ac.mod_norm }}"
+               data-bass="{{ ac.bass }}"
+               data-notacion="{{ ac.notacion }}"
+               data-cancion-id="{{ cancion.pk }}"
+               title="Ver o editar figura de {{ ac.nombre }}">
+              <span>{{ ac.nombre }}</span>
+              {% if ac.es_personalizada %}
+                <span class="acorde-chip-dot" title="Figura personalizada para esta canción"></span>
+              {% elif not ac.tiene_diagrama %}
+                <span class="acorde-chip-missing" title="Sin figura aún — tocar para crear">+</span>
+              {% endif %}
+            </a>
+          {% endfor %}
+        </div>
       </div>
     {% endif %}
 
@@ -114,8 +134,13 @@
     </div>
 
     <div class="letra-acordes-wrapper">
-      <pre class="letra-acordes-musico">{{ cancion.contenido|formatear_contenido_musical }}</pre>
+      <pre id="cuerpo-vista-previa"
+           class="letra-acordes-musico"
+           data-semitonos="0"
+           data-notacion="original"
+           data-cancion-id="{{ cancion.pk }}">{% render_cancion cancion incluir_metadata=True cancion_id=cancion.pk %}</pre>
     </div>
   </div>
 </div>
+{% include 'canciones/_modal_diagrama.html' %}
 {% endblock %}

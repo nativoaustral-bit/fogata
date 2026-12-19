@@ -1,11 +1,12 @@
+import json
 from django.shortcuts import render, get_object_or_404, redirect
 from django.db.models import Q
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.http import JsonResponse
+from django.http import JsonResponse, HttpResponseNotAllowed
 from django.db import transaction
 from django.utils import timezone
-from .models import Cancion
+from .models import Cancion, FiguraAcordeCancion
 from .forms import CancionForm
 from .parser import reemplazar_acorde_en_contenido
 from apps.gestion.services import registrar_evento
@@ -303,31 +304,311 @@ def guardar_edicion_acorde(request, pk):
     return redirect('canciones:editar_acordes', pk=cancion.pk)
 
 
-VOCABULARIO_MODIFICADORES_VALIDOS = {
-    '', 'm', 'min', 'minor', 'M',
-    '7', 'maj7', 'M7', 'Δ7', 'Δ', 'min7', 'm7',
-    'sus4', 'sus2', 'sus', '7sus4', '7sus2',
-    'add9', 'add2', 'add', '6', '6/9', 'dim', 'dim7', 'aug', 'm7b5'
-}
+def _obtener_usar_bemoles_cancion(cancion):
+    tonalidad = cancion.tonalidad if cancion else None
+    if tonalidad:
+        t_clean = tonalidad.strip().upper()
+        if 'B' in t_clean or '♭' in t_clean:
+            return True
+    return False
+
+
+def _parsear_payload_figura(request):
+    """
+    Extrae el diccionario de parámetros desde un POST JSON o form-urlencoded.
+    Retorna (data_dict, es_ajax, error_msg).
+    """
+    is_ajax = (
+        request.headers.get('x-requested-with') == 'XMLHttpRequest'
+        or 'application/json' in request.headers.get('Accept', '')
+        or 'application/json' in (request.content_type or '')
+    )
+    if 'application/json' in (request.content_type or ''):
+        try:
+            body = request.body.decode('utf-8') if request.body else '{}'
+            data = json.loads(body)
+            if not isinstance(data, dict):
+                return None, is_ajax, "Formato de solicitud inválido."
+            return data, True, ""
+        except (ValueError, UnicodeDecodeError):
+            return None, True, "No se pudo interpretar el cuerpo JSON enviado."
+
+    # Fallback para POST clásico de formulario HTML
+    data = {
+        'root': request.POST.get('root', ''),
+        'mod': request.POST.get('mod', ''),
+        'bass': request.POST.get('bass', ''),
+        'notacion': request.POST.get('notacion', 'american'),
+        'base_fret': request.POST.get('base_fret', '1'),
+        'trastes': request.POST.get('trastes', ''),
+        'dedos': request.POST.get('dedos', ''),
+        'cejilla': request.POST.get('cejilla', ''),
+        'return_url': request.POST.get('return_url', ''),
+    }
+    return data, is_ajax, ""
+
+
+def _parsear_identificador_acorde(data):
+    """
+    Valida y normaliza (root, mod_norm, bajo_pitch, bass_db, notacion).
+    Retorna (ok, tupla_valores, mensaje_error).
+    """
+    from .diagramas import validar_modificador_acorde, normalizar_modificador
+
+    root_raw = data.get('root', '')
+    if isinstance(root_raw, bool):
+        return False, None, "Nota raíz inválida."
+    try:
+        root = int(str(root_raw).strip())
+        if root < 0 or root > 11:
+            raise ValueError()
+    except (ValueError, TypeError):
+        return False, None, "Nota raíz inválida (debe ser un número entre 0 y 11)."
+
+    mod_raw = data.get('mod', '')
+    if mod_raw is None:
+        mod_raw = ''
+    if not isinstance(mod_raw, str):
+        return False, None, "Modificador musical inválido."
+    mod = mod_raw.strip()
+    if not validar_modificador_acorde(mod):
+        return False, None, "Modificador musical no reconocido."
+    mod_norm = normalizar_modificador(mod)
+
+    bass_raw = data.get('bass', None)
+    bajo_pitch = None
+    if bass_raw is not None and str(bass_raw).strip() != '' and str(bass_raw).strip() != '-1':
+        if isinstance(bass_raw, bool):
+            return False, None, "Nota de bajo inválida."
+        try:
+            bajo_pitch = int(str(bass_raw).strip())
+            if bajo_pitch < 0 or bajo_pitch > 11:
+                raise ValueError()
+        except (ValueError, TypeError):
+            return False, None, "Nota de bajo inválida (debe estar entre 0 y 11)."
+
+    bass_db = bajo_pitch if bajo_pitch is not None else -1
+
+    notacion = str(data.get('notacion', 'american') or 'american').strip().lower()
+    if notacion not in ('american', 'latin'):
+        notacion = 'american'
+
+    return True, (root, mod_norm, bajo_pitch, bass_db, notacion), ""
+
+
+@login_required
+def guardar_figura_acorde(request, pk):
+    """
+    Crea o actualiza la figura personalizada de un acorde exclusivamente para
+    la canción indicada del usuario autenticado (propietario estricto).
+    """
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+
+    cancion = get_object_or_404(Cancion, pk=pk, propietario=request.user)
+    from .diagramas import validar_datos_figura, obtener_info_diagrama
+
+    data, is_ajax, parse_err = _parsear_payload_figura(request)
+    if parse_err:
+        if is_ajax:
+            return JsonResponse({'ok': False, 'error': parse_err}, status=400)
+        messages.error(request, parse_err)
+        return redirect('canciones:detalle', pk=cancion.pk)
+
+    ok_id, id_vals, id_err = _parsear_identificador_acorde(data)
+    if not ok_id:
+        if is_ajax:
+            return JsonResponse({'ok': False, 'error': id_err}, status=400)
+        messages.error(request, id_err)
+        return redirect('canciones:detalle', pk=cancion.pk)
+
+    root, mod_norm, bajo_pitch, bass_db, notacion = id_vals
+
+    # Decodificar campos de figura (acepta listas JSON nativas o cadenas JSON en POST de formulario)
+    trastes_raw = data.get('trastes')
+    base_fret_raw = data.get('base_fret', 1)
+    dedos_raw = data.get('dedos', None)
+    cejilla_raw = data.get('cejilla', None)
+
+    try:
+        if isinstance(trastes_raw, str):
+            trastes_raw = json.loads(trastes_raw) if trastes_raw.strip() else None
+        if isinstance(base_fret_raw, str):
+            base_fret_raw = int(base_fret_raw.strip()) if base_fret_raw.strip() else 1
+        if isinstance(dedos_raw, str):
+            dedos_raw = json.loads(dedos_raw) if dedos_raw.strip() else None
+        if isinstance(cejilla_raw, str):
+            cejilla_raw = json.loads(cejilla_raw) if cejilla_raw.strip() else None
+    except (ValueError, TypeError):
+        err_msg = "Los datos de trastes o posiciones no tienen un formato válido."
+        if is_ajax:
+            return JsonResponse({'ok': False, 'error': err_msg}, status=400)
+        messages.error(request, err_msg)
+        return redirect('canciones:detalle', pk=cancion.pk)
+
+    valido, digitacion, val_err = validar_datos_figura(
+        trastes=trastes_raw,
+        base_fret=base_fret_raw,
+        dedos=dedos_raw,
+        cejilla=cejilla_raw
+    )
+    if not valido or digitacion is None:
+        if is_ajax:
+            return JsonResponse({'ok': False, 'error': val_err}, status=400)
+        messages.error(request, val_err)
+        return redirect('canciones:detalle', pk=cancion.pk)
+
+    FiguraAcordeCancion.objects.update_or_create(
+        cancion=cancion,
+        pitch_raiz=root,
+        modificador=mod_norm,
+        bajo_pitch=bass_db,
+        defaults={
+            'base_fret': digitacion.base_fret,
+            'trastes': list(digitacion.trastes),
+            'dedos': list(digitacion.dedos) if digitacion.dedos else [],
+            'cejilla': list(digitacion.cejilla) if digitacion.cejilla else None,
+        }
+    )
+
+    registrar_evento(
+        usuario=request.user,
+        tipo_evento='editar_cancion',
+        objeto_tipo='cancion',
+        objeto_id=cancion.pk
+    )
+
+    usar_bemoles = _obtener_usar_bemoles_cancion(cancion)
+    info = obtener_info_diagrama(
+        pitch_raiz=root,
+        modificador=mod_norm,
+        bajo_pitch=bajo_pitch,
+        notacion=notacion,
+        usar_bemoles=usar_bemoles,
+        afinacion=cancion.afinacion,
+        digitacion_personalizada=digitacion,
+        semitonos=0
+    )
+
+    if is_ajax:
+        return JsonResponse({
+            'ok': True,
+            'disponible': info['disponible'],
+            'nombre': info['nombre'],
+            'svg': info['svg'],
+            'mensaje': "Figura guardada para esta canción.",
+            'advertencia_afinacion': info['advertencia_afinacion'],
+            'es_personalizada': True,
+            'tiene_predeterminada': info['tiene_predeterminada'],
+            'es_transpuesto': False,
+            'puede_editar': True,
+            'root': root,
+            'mod': info['mod_normalizado'],
+            'bass': bajo_pitch,
+            'notacion': notacion,
+            'digitacion': info['digitacion'],
+        })
+
+    messages.success(request, f"Figura de {info['nombre']} guardada para esta canción.")
+    return redirect('canciones:detalle', pk=cancion.pk)
+
+
+@login_required
+def restaurar_figura_acorde(request, pk):
+    """
+    Elimina la figura personalizada de un acorde dentro de la canción indicada,
+    restaurando la figura general de Fogata sin alterar la letra ni los acordes
+    de la canción ni otras canciones.
+    """
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+
+    cancion = get_object_or_404(Cancion, pk=pk, propietario=request.user)
+    from .diagramas import obtener_info_diagrama
+
+    data, is_ajax, parse_err = _parsear_payload_figura(request)
+    if parse_err:
+        if is_ajax:
+            return JsonResponse({'ok': False, 'error': parse_err}, status=400)
+        messages.error(request, parse_err)
+        return redirect('canciones:detalle', pk=cancion.pk)
+
+    ok_id, id_vals, id_err = _parsear_identificador_acorde(data)
+    if not ok_id:
+        if is_ajax:
+            return JsonResponse({'ok': False, 'error': id_err}, status=400)
+        messages.error(request, id_err)
+        return redirect('canciones:detalle', pk=cancion.pk)
+
+    root, mod_norm, bajo_pitch, bass_db, notacion = id_vals
+
+    FiguraAcordeCancion.objects.filter(
+        cancion=cancion,
+        pitch_raiz=root,
+        modificador=mod_norm,
+        bajo_pitch=bass_db
+    ).delete()
+
+    registrar_evento(
+        usuario=request.user,
+        tipo_evento='editar_cancion',
+        objeto_tipo='cancion',
+        objeto_id=cancion.pk
+    )
+
+    usar_bemoles = _obtener_usar_bemoles_cancion(cancion)
+    info = obtener_info_diagrama(
+        pitch_raiz=root,
+        modificador=mod_norm,
+        bajo_pitch=bajo_pitch,
+        notacion=notacion,
+        usar_bemoles=usar_bemoles,
+        afinacion=cancion.afinacion,
+        digitacion_personalizada=None,
+        semitonos=0
+    )
+
+    if is_ajax:
+        return JsonResponse({
+            'ok': True,
+            'disponible': info['disponible'],
+            'nombre': info['nombre'],
+            'svg': info['svg'],
+            'mensaje': info['mensaje'] if not info['disponible'] else "Se restauró la figura general de Fogata.",
+            'advertencia_afinacion': info['advertencia_afinacion'],
+            'es_personalizada': False,
+            'tiene_predeterminada': info['tiene_predeterminada'],
+            'es_transpuesto': False,
+            'puede_editar': True,
+            'root': root,
+            'mod': info['mod_normalizado'],
+            'bass': bajo_pitch,
+            'notacion': notacion,
+            'digitacion': info['digitacion'],
+        })
+
+    messages.success(request, f"Se restauró la figura predeterminada de {info['nombre']}.")
+    return redirect('canciones:detalle', pk=cancion.pk)
 
 
 def ver_diagrama(request):
     """
     Endpoint canónico para consulta de diagramas de acordes (Criterios 6, 7, 15, 16, 17).
-    Parámetros validados:
-      - root: 0..11
-      - mod: vocabulario musical conocido
-      - bass: opcional 0..11
-      - notacion: 'american' | 'latin'
-      - cancion_id: opcional int
-      - fogata_id: opcional int
-      - pos: opcional int
-      - semitonos: opcional int (-6..6)
-      - anchor: opcional str (ancla segura)
+    Orden de prioridad en tono original (semitonos == 0):
+      1. Figura personalizada de esa canción (si existe y el usuario está autorizado
+         como propietario o invitado de una sesión compartida vigente).
+      2. Figura del catálogo general de Fogata.
+      3. Si ninguna existe, ofrece al propietario la opción de crearla.
+    En transposición temporal (semitonos != 0), usa la figura estándar del acorde
+    resultante sin aplicar figuras personalizadas de otra tonalidad.
     """
     import re
     from django.http import HttpResponseBadRequest
-    from .diagramas import obtener_info_diagrama
+    from .diagramas import (
+        obtener_info_diagrama,
+        validar_modificador_acorde,
+        normalizar_modificador,
+    )
 
     root_raw = request.GET.get('root', '').strip()
     try:
@@ -338,7 +619,7 @@ def ver_diagrama(request):
         return HttpResponseBadRequest("Parámetro 'root' inválido (debe ser un entero entre 0 y 11).")
 
     mod = request.GET.get('mod', '').strip()
-    if mod not in VOCABULARIO_MODIFICADORES_VALIDOS:
+    if not validar_modificador_acorde(mod):
         return HttpResponseBadRequest("Modificador musical no reconocido.")
 
     bass_raw = request.GET.get('bass', '').strip()
@@ -359,6 +640,7 @@ def ver_diagrama(request):
     cancion_id = request.GET.get('cancion_id', '').strip()
     fogata_id = request.GET.get('fogata_id', '').strip()
     pos = request.GET.get('pos', '').strip()
+    share_token = request.GET.get('token', '').strip()
     semitonos_raw = request.GET.get('semitonos', '0').strip()
     try:
         semitonos = int(semitonos_raw)
@@ -372,23 +654,66 @@ def ver_diagrama(request):
     if re.match(r'^[a-zA-Z0-9_\-]+$', anchor_raw):
         anchor = anchor_raw
 
-    from apps.fogatas.models import Fogata
+    is_ajax = (
+        request.headers.get('x-requested-with') == 'XMLHttpRequest'
+        or 'application/json' in request.headers.get('Accept', '')
+        or request.GET.get('format') == 'json'
+    )
+
+    from apps.fogatas.models import Fogata, FogataCancion, SesionCompartida
+    from apps.fogatas.views import aplicar_cabeceras_privacidad, respuesta_sesion_expirada
 
     cancion = None
-    if cancion_id.isdigit() and request.user.is_authenticated:
+    es_propietario = False
+    modo_invitado = False
+    sesion_compartida = None
+
+    if share_token:
+        # Acceso en modo invitado mediante sesión temporal compartida (solo lectura)
+        modo_invitado = True
+        sesion_compartida = SesionCompartida.objects.select_related('fogata').filter(token=share_token).first()
+        if not sesion_compartida or not sesion_compartida.esta_vigente() or not cancion_id.isdigit():
+            if is_ajax:
+                resp = JsonResponse({'ok': False, 'error': 'Esta sesión compartida ya no está disponible.'}, status=410)
+                return aplicar_cabeceras_privacidad(resp)
+            return respuesta_sesion_expirada(request)
+
+        item = FogataCancion.objects.select_related('cancion').filter(
+            fogata=sesion_compartida.fogata,
+            cancion_id=int(cancion_id)
+        ).first()
+        if not item:
+            if is_ajax:
+                resp = JsonResponse({'ok': False, 'error': 'Esta sesión compartida ya no está disponible.'}, status=410)
+                return aplicar_cabeceras_privacidad(resp)
+            return respuesta_sesion_expirada(request)
+
+        cancion = item.cancion
+        es_propietario = False
+    elif cancion_id.isdigit() and request.user.is_authenticated:
         cancion = Cancion.objects.filter(pk=int(cancion_id), propietario=request.user).first()
+        es_propietario = cancion is not None
 
     fogata = None
-    if fogata_id.isdigit() and request.user.is_authenticated:
+    if not modo_invitado and fogata_id.isdigit() and request.user.is_authenticated:
         fogata = Fogata.objects.filter(pk=int(fogata_id), propietario=request.user).first()
 
+    # Resolver figura personalizada SOLO en tono original (semitonos == 0)
+    digitacion_personalizada = None
+    if cancion is not None and semitonos == 0:
+        mod_norm = normalizar_modificador(mod)
+        bass_db = bajo_pitch if bajo_pitch is not None else -1
+        figura_custom = FiguraAcordeCancion.objects.filter(
+            cancion=cancion,
+            pitch_raiz=root,
+            modificador=mod_norm,
+            bajo_pitch=bass_db
+        ).first()
+        if figura_custom:
+            digitacion_personalizada = figura_custom.a_digitacion()
+
     afinacion = cancion.afinacion if cancion else None
-    tonalidad = cancion.tonalidad if cancion else None
-    usar_bemoles = False
-    if tonalidad:
-        t_clean = tonalidad.strip().upper()
-        if 'B' in t_clean or '♭' in t_clean:
-            usar_bemoles = True
+    usar_bemoles = _obtener_usar_bemoles_cancion(cancion)
 
     info = obtener_info_diagrama(
         pitch_raiz=root,
@@ -396,43 +721,65 @@ def ver_diagrama(request):
         bajo_pitch=bajo_pitch,
         notacion=notacion,
         usar_bemoles=usar_bemoles,
-        afinacion=afinacion
+        afinacion=afinacion,
+        digitacion_personalizada=digitacion_personalizada,
+        semitonos=semitonos
     )
 
+    puede_editar = bool(es_propietario and not modo_invitado and semitonos == 0)
+
     # Respuesta JSON para peticiones AJAX / XHR desde el cliente (Criterio 8)
-    is_ajax = (
-        request.headers.get('x-requested-with') == 'XMLHttpRequest'
-        or 'application/json' in request.headers.get('Accept', '')
-        or request.GET.get('format') == 'json'
-    )
     if is_ajax:
-        return JsonResponse({
+        resp = JsonResponse({
             'ok': True,
             'disponible': info['disponible'],
             'nombre': info['nombre'],
             'svg': info['svg'],
             'mensaje': info['mensaje'],
-            'advertencia_afinacion': info['advertencia_afinacion']
+            'advertencia_afinacion': info['advertencia_afinacion'],
+            'es_personalizada': info['es_personalizada'],
+            'tiene_predeterminada': info['tiene_predeterminada'],
+            'es_transpuesto': info['es_transpuesto'],
+            'puede_editar': puede_editar,
+            'root': root,
+            'mod': info['mod_normalizado'],
+            'bass': bajo_pitch,
+            'notacion': notacion,
+            'digitacion': info['digitacion'],
         })
+        if modo_invitado:
+            return aplicar_cabeceras_privacidad(resp)
+        return resp
 
     # Construcción de URL de retorno segura sin redirecciones abiertas (Criterio 16 y 17)
     from django.urls import reverse
-    if fogata and pos.isdigit():
+    if modo_invitado and sesion_compartida and cancion:
+        return_url = reverse('sesion_compartida_cancion_publica', args=[sesion_compartida.token, cancion.pk])
+    elif fogata and pos.isdigit():
         return_url = reverse('fogatas:tocar_sesion', args=[fogata.pk]) + f"?pos={pos}&semitonos={semitonos}&notacion={notacion}"
     elif cancion:
         return_url = reverse('canciones:tocar', args=[cancion.pk]) + f"?semitonos={semitonos}&notacion={notacion}"
     else:
         return_url = reverse('canciones:lista')
 
-    if anchor:
+    if anchor and not modo_invitado:
         return_url += f"#{anchor}"
 
     context = {
         'info': info,
         'cancion': cancion,
         'return_url': return_url,
+        'puede_editar': puede_editar,
+        'root': root,
+        'mod': info['mod_normalizado'],
+        'bajo_pitch': bajo_pitch if bajo_pitch is not None else '',
+        'notacion': notacion,
+        'semitonos': semitonos,
     }
-    return render(request, 'canciones/diagrama_detalle.html', context)
+    resp = render(request, 'canciones/diagrama_detalle.html', context)
+    if modo_invitado:
+        return aplicar_cabeceras_privacidad(resp)
+    return resp
 
 
 def diagramas_batch(request):
