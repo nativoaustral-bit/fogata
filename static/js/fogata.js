@@ -898,6 +898,7 @@
     var modalBtnCancelar = document.getElementById('modal-btn-cancelar');
     var modalBtnGuardarUno = document.getElementById('modal-btn-guardar-uno');
     var modalBtnGuardarTodos = document.getElementById('modal-btn-guardar-todos');
+    var modalBtnEditarFigura = document.getElementById('modal-btn-editar-figura');
     var modalLabelActual = document.getElementById('modal-acorde-actual-label');
     var modalInputNuevo = document.getElementById('modal-input-nuevo-acorde');
 
@@ -947,6 +948,16 @@
 
       if (modalLabelActual) modalLabelActual.textContent = original;
       if (modalInputNuevo) modalInputNuevo.value = original;
+      if (modalBtnEditarFigura) {
+        var rAttr = span.getAttribute('data-root') || '';
+        var mAttr = span.getAttribute('data-mod') || '';
+        var bAttr = span.getAttribute('data-bass') || '';
+        var notacSpan = /^(Do|Re|Mi|Fa|Sol|La|Si)/i.test(original) ? 'latin' : 'american';
+        modalBtnEditarFigura.setAttribute('data-root', rAttr);
+        modalBtnEditarFigura.setAttribute('data-mod', mAttr);
+        modalBtnEditarFigura.setAttribute('data-bass', bAttr);
+        modalBtnEditarFigura.setAttribute('data-notacion', notacSpan);
+      }
 
       if (btnCancelar) {
         btnCancelar.style.display = 'inline-flex';
@@ -1042,6 +1053,12 @@
       });
     }
 
+    if (modalBtnEditarFigura) {
+      modalBtnEditarFigura.addEventListener('click', function () {
+        deseleccionar();
+      });
+    }
+
     if (modal) {
       modal.addEventListener('click', function (e) {
         if (e.target === modal) {
@@ -1095,6 +1112,9 @@
     var btnGuardarFigura = document.getElementById('btn-guardar-figura');
     var btnCancelarEditor = document.getElementById('btn-cancelar-editor-figura');
     var btnRestaurarFigura = document.getElementById('btn-restaurar-figura');
+    var sugerenciasPillsEl = document.getElementById('editor-sugerencias-pills');
+    var checkRenombrar = document.getElementById('editor-check-renombrar');
+    var inputRenombrar = document.getElementById('editor-input-renombrar');
 
     // Caché en memoria para catálogo general (Criterio 9)
     // Clave conceptual: root|mod|bass|notacion
@@ -1111,10 +1131,153 @@
       dedos: [0, 0, 0, 0, 0, 0],
       baseFret: 1,
       cejilla: null,
-      dedoActivo: 0
+      dedoActivo: 0,
+      renombrarActivo: false,
+      nuevoNombre: ''
     };
 
     var NOMBRES_CUERDAS = ['6 E', '5 A', '4 D', '3 G', '2 B', '1 e'];
+    var CUERDAS_PITCH = [4, 9, 2, 7, 11, 4];
+    var NOTAS_AMERICAN_SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+    var NOTAS_LATIN_SHARP = ['Do', 'Do#', 'Re', 'Re#', 'Mi', 'Fa', 'Fa#', 'Sol', 'Sol#', 'La', 'La#', 'Si'];
+
+    var FORMULAS_ACORDES = [
+      { mod: '', ints: [0, 4, 7], peso: 100 },
+      { mod: 'm', ints: [0, 3, 7], peso: 100 },
+      { mod: '7', ints: [0, 4, 7, 10], peso: 96 },
+      { mod: 'maj7', ints: [0, 4, 7, 11], peso: 95 },
+      { mod: 'm7', ints: [0, 3, 7, 10], peso: 95 },
+      { mod: '5', ints: [0, 7], peso: 90 },
+      { mod: 'dim7', ints: [0, 3, 6, 9], peso: 90 },
+      { mod: 'sus4', ints: [0, 5, 7], peso: 89 },
+      { mod: 'sus2', ints: [0, 2, 7], peso: 89 },
+      { mod: 'm7b5', ints: [0, 3, 6, 10], peso: 88 },
+      { mod: 'add9', ints: [0, 2, 4, 7], peso: 87 },
+      { mod: '9', ints: [0, 2, 4, 7, 10], peso: 86 },
+      { mod: '9', ints: [0, 2, 4, 10], peso: 85 },
+      { mod: '7b9', ints: [0, 1, 4, 7, 10], peso: 85 },
+      { mod: '7b9', ints: [0, 1, 4, 10], peso: 84 },
+      { mod: '7sus4', ints: [0, 5, 7, 10], peso: 85 },
+      { mod: '6', ints: [0, 4, 7, 9], peso: 84 },
+      { mod: 'm6', ints: [0, 3, 7, 9], peso: 84 },
+      { mod: 'm9', ints: [0, 2, 3, 7, 10], peso: 84 },
+      { mod: 'm9', ints: [0, 2, 3, 10], peso: 83 },
+      { mod: 'maj9', ints: [0, 2, 4, 7, 11], peso: 84 },
+      { mod: 'maj9', ints: [0, 2, 4, 11], peso: 83 },
+      { mod: '7', ints: [0, 4, 10], peso: 83 },
+      { mod: 'maj7', ints: [0, 4, 11], peso: 82 },
+      { mod: 'm7', ints: [0, 3, 10], peso: 82 },
+      { mod: 'madd9', ints: [0, 2, 3, 7], peso: 82 },
+      { mod: 'dim', ints: [0, 3, 6], peso: 80 },
+      { mod: 'm(maj7)', ints: [0, 3, 7, 11], peso: 79 },
+      { mod: '6/9', ints: [0, 2, 4, 7, 9], peso: 78 },
+      { mod: '6/9', ints: [0, 2, 4, 9], peso: 77 },
+      { mod: 'aug', ints: [0, 4, 8], peso: 76 }
+    ];
+
+    function notaDesdePitch(pitch, notacion) {
+      var p = ((pitch % 12) + 12) % 12;
+      return notacion === 'latin' ? NOTAS_LATIN_SHARP[p] : NOTAS_AMERICAN_SHARP[p];
+    }
+
+    function arraysIgualesOrdenados(a, b) {
+      if (a.length !== b.length) {
+        return false;
+      }
+      for (var i = 0; i < a.length; i++) {
+        if (a[i] !== b[i]) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    function identificarAcordeLocal(trastes, notacion, preferRoot) {
+      var pitchMap = {};
+      var pitches = [];
+      var bajoPitch = null;
+      var i;
+
+      for (i = 0; i < 6; i++) {
+        if (trastes[i] >= 0) {
+          var p = (CUERDAS_PITCH[i] + trastes[i]) % 12;
+          if (!pitchMap[p]) {
+            pitchMap[p] = true;
+            pitches.push(p);
+          }
+          if (bajoPitch === null) {
+            bajoPitch = p;
+          }
+        }
+      }
+
+      if (pitches.length < 2 || bajoPitch === null) {
+        return [];
+      }
+
+      pitches.sort(function (x, y) { return x - y; });
+
+      var candidatosMap = {};
+      var candidatos = [];
+      var rIdx, fIdx, j;
+
+      for (rIdx = 0; rIdx < pitches.length; rIdx++) {
+        var root = pitches[rIdx];
+        var intervalos = [];
+        for (j = 0; j < pitches.length; j++) {
+          intervalos.push(((pitches[j] - root) % 12 + 12) % 12);
+        }
+        intervalos.sort(function (x, y) { return x - y; });
+
+        for (fIdx = 0; fIdx < FORMULAS_ACORDES.length; fIdx++) {
+          var form = FORMULAS_ACORDES[fIdx];
+          if (!arraysIgualesOrdenados(intervalos, form.ints)) {
+            continue;
+          }
+
+          var esBajoRaiz = (root === bajoPitch);
+          var bajoSlash = esBajoRaiz ? null : bajoPitch;
+          var score = form.peso + (esBajoRaiz ? 40 : 10);
+          if (preferRoot !== null && preferRoot !== undefined && root === preferRoot) {
+            score += 2;
+          }
+
+          var nombre = notaDesdePitch(root, notacion) + form.mod;
+          if (bajoSlash !== null) {
+            nombre += '/' + notaDesdePitch(bajoSlash, notacion);
+          }
+
+          var clave = root + '|' + form.mod + '|' + (bajoSlash !== null ? bajoSlash : '');
+          if (!candidatosMap[clave] || score > candidatosMap[clave].score) {
+            candidatosMap[clave] = {
+              nombre: nombre,
+              root: root,
+              mod: form.mod,
+              bass: bajoSlash,
+              score: score
+            };
+          }
+        }
+      }
+
+      for (var k in candidatosMap) {
+        if (Object.prototype.hasOwnProperty.call(candidatosMap, k)) {
+          candidatos.push(candidatosMap[k]);
+        }
+      }
+
+      candidatos.sort(function (a, b) {
+        if (b.score !== a.score) {
+          return b.score - a.score;
+        }
+        if (a.nombre.length !== b.nombre.length) {
+          return a.nombre.length - b.nombre.length;
+        }
+        return a.nombre < b.nombre ? -1 : (a.nombre > b.nombre ? 1 : 0);
+      });
+
+      return candidatos.slice(0, 3);
+    }
 
     function escapeXml(str) {
       return String(str || '')
@@ -1274,7 +1437,7 @@
       }
     });
 
-    function generarSvgPreviewLocal(nombre, trastes, baseFret, dedos) {
+    function generarSvgPreviewLocal(nombre, trastes, baseFret, notacion) {
       var vbW = 160;
       var vbH = 200;
       var topY = 52;
@@ -1284,6 +1447,7 @@
       var marginX = 30;
       var stringSpacing = 20;
       var nombreEsc = escapeXml(nombre || 'Acorde');
+      var notac = notacion || 'american';
 
       var partes = [];
       partes.push(
@@ -1363,21 +1527,38 @@
           if (rel >= 1 && rel <= numFrets) {
             var dotX = marginX + (i * stringSpacing);
             var dotY = topY + ((rel - 1) * fretHeight) + (fretHeight / 2);
-            partes.push(
-              '<circle cx="' + dotX + '" cy="' + dotY + '" r="6.5" fill="#ffffff" stroke="#ff9800" stroke-width="2" />'
-            );
-            if (dedos && dedos[i] > 0) {
-              partes.push(
-                '<text x="' + dotX + '" y="' + (dotY + 3.8) + '" text-anchor="middle" fill="#000000" ' +
-                'font-family="sans-serif" font-size="10" font-weight="bold">' + dedos[i] + '</text>'
-              );
+            var notaDot = notaDesdePitch((CUERDAS_PITCH[i] + tVal) % 12, notac);
+            var fSz = '9.5';
+            var yOff = 3.4;
+            if (notaDot.length === 2) {
+              fSz = '7.6';
+              yOff = 2.8;
+            } else if (notaDot.length === 3) {
+              fSz = '6.2';
+              yOff = 2.3;
+            } else if (notaDot.length >= 4) {
+              fSz = '5.4';
+              yOff = 2.0;
             }
+            partes.push(
+              '<circle cx="' + dotX + '" cy="' + dotY + '" r="8" fill="#ffffff" stroke="#ff9800" stroke-width="2" />'
+            );
+            partes.push(
+              '<text x="' + dotX + '" y="' + (dotY + yOff).toFixed(1) + '" text-anchor="middle" fill="#000000" ' +
+              'font-family="sans-serif" font-size="' + fSz + '" font-weight="bold">' + escapeXml(notaDot) + '</text>'
+            );
           }
         }
       }
 
       partes.push('</svg>');
       return partes.join('');
+    }
+
+    function obtenerNotacionActivaEditor() {
+      return (estadoActual && estadoActual.contexto && estadoActual.contexto.notacion)
+        ? estadoActual.contexto.notacion
+        : 'american';
     }
 
     function renderizarEditorGrid() {
@@ -1388,6 +1569,7 @@
         lblTrasteValor.textContent = String(editorEstado.baseFret);
       }
 
+      var notac = obtenerNotacionActivaEditor();
       gridEl.innerHTML = '';
 
       // Fila 0: encabezados de cuerda
@@ -1417,17 +1599,21 @@
         topBtn.setAttribute('data-action', 'toggle-open');
 
         var valTop = editorEstado.trastes[s];
+        var notaAbierta = notaDesdePitch(CUERDAS_PITCH[s], notac);
         if (valTop === 0) {
           topBtn.className = 'editor-top-btn is-open';
           topBtn.textContent = '0';
-          topBtn.setAttribute('aria-label', 'Cuerda ' + (6 - s) + ' abierta, tocar para silenciar');
+          topBtn.title = 'Al aire (' + notaAbierta + ') — tocar para silenciar';
+          topBtn.setAttribute('aria-label', 'Cuerda ' + (6 - s) + ' abierta (' + notaAbierta + '), tocar para silenciar');
         } else if (valTop === -1) {
           topBtn.className = 'editor-top-btn is-muted';
           topBtn.textContent = 'X';
+          topBtn.title = 'Silenciada — tocar para dejar al aire (' + notaAbierta + ')';
           topBtn.setAttribute('aria-label', 'Cuerda ' + (6 - s) + ' silenciada, tocar para dejar abierta');
         } else {
           topBtn.className = 'editor-top-btn is-fretted';
           topBtn.textContent = '·';
+          topBtn.title = 'Pisada en traste ' + valTop + ' — tocar para dejar al aire (' + notaAbierta + ')';
           topBtn.setAttribute('aria-label', 'Cuerda ' + (6 - s) + ' pisada en traste ' + valTop + ', tocar para dejar abierta');
         }
         gridEl.appendChild(topBtn);
@@ -1449,12 +1635,14 @@
           cellBtn.setAttribute('data-string-idx', String(s));
           cellBtn.setAttribute('data-fret-num', String(fretNum));
           cellBtn.setAttribute('data-action', 'toggle-fret');
-          cellBtn.setAttribute('aria-label', 'Cuerda ' + (6 - s) + ', traste ' + fretNum);
+          var notaCelda = notaDesdePitch((CUERDAS_PITCH[s] + fretNum) % 12, notac);
+          cellBtn.title = 'Cuerda ' + (6 - s) + 'ª, traste ' + fretNum + ' (' + notaCelda + ')';
+          cellBtn.setAttribute('aria-label', 'Cuerda ' + (6 - s) + ', traste ' + fretNum + ', nota ' + notaCelda);
 
           if (editorEstado.trastes[s] === fretNum) {
             var dot = document.createElement('span');
-            dot.className = 'editor-fret-dot';
-            dot.textContent = editorEstado.dedos[s] > 0 ? String(editorEstado.dedos[s]) : '';
+            dot.className = 'editor-fret-dot' + (notaCelda.length >= 3 ? ' is-nota-larga' : '');
+            dot.textContent = notaCelda;
             cellBtn.appendChild(dot);
           }
 
@@ -1462,13 +1650,55 @@
         }
       }
 
-      // Actualizar vista previa inmediata
+      // Actualizar sugerencias armónicas y vista previa inmediata
+      actualizarSugerenciasYPreview();
+    }
+
+    function obtenerNombrePreviewEditor() {
+      if (editorEstado.renombrarActivo && editorEstado.nuevoNombre && editorEstado.nuevoNombre.trim()) {
+        return editorEstado.nuevoNombre.trim();
+      }
+      return (estadoActual && estadoActual.data && estadoActual.data.nombre) ? estadoActual.data.nombre : 'Acorde';
+    }
+
+    function actualizarSugerenciasYPreview() {
+      var notac = (estadoActual && estadoActual.contexto && estadoActual.contexto.notacion)
+        ? estadoActual.contexto.notacion
+        : 'american';
+      var prefRoot = (estadoActual && estadoActual.data && estadoActual.data.root !== undefined)
+        ? estadoActual.data.root
+        : null;
+
+      if (sugerenciasPillsEl) {
+        var sugs = identificarAcordeLocal(editorEstado.trastes, notac, prefRoot);
+        sugerenciasPillsEl.innerHTML = '';
+        if (sugs.length === 0) {
+          var vacio = document.createElement('span');
+          vacio.className = 'editor-sugerencia-vacio';
+          vacio.textContent = 'Posición libre (marca al menos 2 notas para identificar)';
+          sugerenciasPillsEl.appendChild(vacio);
+        } else {
+          for (var i = 0; i < sugs.length; i++) {
+            var pill = document.createElement('button');
+            pill.type = 'button';
+            pill.className = 'editor-sugerencia-pill';
+            if (editorEstado.renombrarActivo && editorEstado.nuevoNombre === sugs[i].nombre) {
+              pill.className += ' active';
+            }
+            pill.setAttribute('data-sug-nombre', sugs[i].nombre);
+            pill.title = 'Usar «' + sugs[i].nombre + '» como nuevo nombre del acorde';
+            pill.textContent = sugs[i].nombre;
+            sugerenciasPillsEl.appendChild(pill);
+          }
+        }
+      }
+
       if (previewEl && estadoActual && estadoActual.data) {
         previewEl.innerHTML = generarSvgPreviewLocal(
-          estadoActual.data.nombre,
+          obtenerNombrePreviewEditor(),
           editorEstado.trastes,
           editorEstado.baseFret,
-          editorEstado.dedos
+          notac
         );
       }
     }
@@ -1489,6 +1719,16 @@
       editorEstado.dedos = (dig.dedos && dig.dedos.length === 6) ? dig.dedos.slice(0, 6) : [0, 0, 0, 0, 0, 0];
       editorEstado.baseFret = dig.base_fret && dig.base_fret >= 1 ? parseInt(dig.base_fret, 10) : 1;
       editorEstado.cejilla = null;
+      editorEstado.renombrarActivo = false;
+      editorEstado.nuevoNombre = '';
+
+      if (checkRenombrar) {
+        checkRenombrar.checked = false;
+      }
+      if (inputRenombrar) {
+        inputRenombrar.value = '';
+        inputRenombrar.style.display = 'none';
+      }
 
       if (modalTitulo) {
         var accionLbl = data.disponible ? 'Editar figura: ' : 'Crear figura: ';
@@ -1523,7 +1763,153 @@
     }
 
     if (gridEl) {
+      var dragOrigen = null;
+      var dragArrastro = false;
+      var dragTargetCell = null;
+      var ignorarClickTrasDrag = false;
+
+      function encontrarCeldaFret(el) {
+        var cur = el;
+        while (cur && cur !== gridEl) {
+          if (cur.getAttribute && cur.getAttribute('data-action') === 'toggle-fret') {
+            return cur;
+          }
+          cur = cur.parentElement;
+        }
+        return null;
+      }
+
+      function limpiarResaltadoDrop() {
+        if (dragTargetCell) {
+          dragTargetCell.classList.remove('is-drop-target');
+          dragTargetCell = null;
+        }
+        var dragDots = gridEl.querySelectorAll('.editor-fret-dot.is-dragging');
+        for (var i = 0; i < dragDots.length; i++) {
+          dragDots[i].classList.remove('is-dragging');
+        }
+      }
+
+      function iniciarDragDesdeCelda(celda) {
+        if (!celda) {
+          return;
+        }
+        var sIdx = parseInt(celda.getAttribute('data-string-idx'), 10);
+        var fNum = parseInt(celda.getAttribute('data-fret-num'), 10);
+        if (isNaN(sIdx) || isNaN(fNum)) {
+          return;
+        }
+        if (editorEstado.trastes[sIdx] === fNum) {
+          dragOrigen = { sIdx: sIdx, fNum: fNum };
+          dragArrastro = false;
+          var dot = celda.querySelector('.editor-fret-dot');
+          if (dot) {
+            dot.classList.add('is-dragging');
+          }
+        }
+      }
+
+      function moverDragSobreCelda(celda) {
+        if (!dragOrigen || !celda) {
+          return;
+        }
+        if (dragTargetCell && dragTargetCell !== celda) {
+          dragTargetCell.classList.remove('is-drop-target');
+        }
+        dragTargetCell = celda;
+        var sIdx = parseInt(celda.getAttribute('data-string-idx'), 10);
+        var fNum = parseInt(celda.getAttribute('data-fret-num'), 10);
+        if (sIdx !== dragOrigen.sIdx || fNum !== dragOrigen.fNum) {
+          dragArrastro = true;
+          celda.classList.add('is-drop-target');
+        }
+      }
+
+      function finalizarDragEnCelda(celda) {
+        if (!dragOrigen) {
+          return;
+        }
+        var origen = dragOrigen;
+        var huboArrastre = dragArrastro;
+        dragOrigen = null;
+        dragArrastro = false;
+        limpiarResaltadoDrop();
+
+        if (!huboArrastre || !celda) {
+          return;
+        }
+        var destS = parseInt(celda.getAttribute('data-string-idx'), 10);
+        var destF = parseInt(celda.getAttribute('data-fret-num'), 10);
+        if (isNaN(destS) || isNaN(destF)) {
+          return;
+        }
+        if (destS !== origen.sIdx || destF !== origen.fNum) {
+          if (destS !== origen.sIdx) {
+            editorEstado.trastes[origen.sIdx] = -1;
+            editorEstado.dedos[origen.sIdx] = 0;
+          }
+          editorEstado.trastes[destS] = destF;
+          editorEstado.dedos[destS] = 0;
+          ignorarClickTrasDrag = true;
+          setTimeout(function () { ignorarClickTrasDrag = false; }, 120);
+          ocultarMensajesEditor();
+          renderizarEditorGrid();
+        }
+      }
+
+      gridEl.addEventListener('mousedown', function (e) {
+        iniciarDragDesdeCelda(encontrarCeldaFret(e.target));
+      });
+
+      gridEl.addEventListener('mousemove', function (e) {
+        if (!dragOrigen) {
+          return;
+        }
+        moverDragSobreCelda(encontrarCeldaFret(e.target));
+      });
+
+      document.addEventListener('mouseup', function (e) {
+        if (!dragOrigen) {
+          return;
+        }
+        finalizarDragEnCelda(encontrarCeldaFret(e.target));
+      });
+
+      gridEl.addEventListener('touchstart', function (e) {
+        if (e.touches && e.touches.length === 1) {
+          iniciarDragDesdeCelda(encontrarCeldaFret(e.target));
+        }
+      }, { passive: true });
+
+      gridEl.addEventListener('touchmove', function (e) {
+        if (!dragOrigen || !e.touches || e.touches.length !== 1) {
+          return;
+        }
+        var t = e.touches[0];
+        var elBajoDedo = document.elementFromPoint(t.clientX, t.clientY);
+        var celda = encontrarCeldaFret(elBajoDedo);
+        if (celda) {
+          e.preventDefault();
+          moverDragSobreCelda(celda);
+        }
+      }, { passive: false });
+
+      gridEl.addEventListener('touchend', function (e) {
+        if (!dragOrigen) {
+          return;
+        }
+        var celdaFinal = dragTargetCell;
+        if (!celdaFinal && e.changedTouches && e.changedTouches.length === 1) {
+          var t = e.changedTouches[0];
+          celdaFinal = encontrarCeldaFret(document.elementFromPoint(t.clientX, t.clientY));
+        }
+        finalizarDragEnCelda(celdaFinal);
+      });
+
       gridEl.addEventListener('click', function (e) {
+        if (ignorarClickTrasDrag) {
+          return;
+        }
         var target = e.target;
         while (target && target !== gridEl && !target.getAttribute('data-action')) {
           target = target.parentElement;
@@ -1552,15 +1938,11 @@
             return;
           }
           if (editorEstado.trastes[sIdx] === fNum) {
-            if (editorEstado.dedoActivo > 0 && editorEstado.dedos[sIdx] !== editorEstado.dedoActivo) {
-              editorEstado.dedos[sIdx] = editorEstado.dedoActivo;
-            } else {
-              editorEstado.trastes[sIdx] = -1;
-              editorEstado.dedos[sIdx] = 0;
-            }
+            editorEstado.trastes[sIdx] = -1;
+            editorEstado.dedos[sIdx] = 0;
           } else {
             editorEstado.trastes[sIdx] = fNum;
-            editorEstado.dedos[sIdx] = editorEstado.dedoActivo;
+            editorEstado.dedos[sIdx] = 0;
           }
           renderizarEditorGrid();
         }
@@ -1629,6 +2011,81 @@
           } else {
             pills[i].classList.remove('active');
           }
+        }
+      });
+    }
+
+    if (sugerenciasPillsEl) {
+      sugerenciasPillsEl.addEventListener('click', function (e) {
+        var btn = e.target;
+        if (!btn || !btn.getAttribute('data-sug-nombre')) {
+          return;
+        }
+        var sugNom = btn.getAttribute('data-sug-nombre');
+        ocultarMensajesEditor();
+
+        if (editorEstado.renombrarActivo && editorEstado.nuevoNombre === sugNom) {
+          editorEstado.renombrarActivo = false;
+          editorEstado.nuevoNombre = '';
+          if (checkRenombrar) {
+            checkRenombrar.checked = false;
+          }
+          if (inputRenombrar) {
+            inputRenombrar.value = '';
+            inputRenombrar.style.display = 'none';
+          }
+        } else {
+          editorEstado.renombrarActivo = true;
+          editorEstado.nuevoNombre = sugNom;
+          if (checkRenombrar) {
+            checkRenombrar.checked = true;
+          }
+          if (inputRenombrar) {
+            inputRenombrar.value = sugNom;
+            inputRenombrar.style.display = 'inline-block';
+          }
+        }
+        actualizarSugerenciasYPreview();
+      });
+    }
+
+    if (checkRenombrar) {
+      checkRenombrar.addEventListener('change', function () {
+        editorEstado.renombrarActivo = !!checkRenombrar.checked;
+        if (inputRenombrar) {
+          if (editorEstado.renombrarActivo) {
+            inputRenombrar.style.display = 'inline-block';
+            if (!inputRenombrar.value.trim()) {
+              var primeraPill = sugerenciasPillsEl ? sugerenciasPillsEl.querySelector('.editor-sugerencia-pill') : null;
+              if (primeraPill && primeraPill.getAttribute('data-sug-nombre')) {
+                inputRenombrar.value = primeraPill.getAttribute('data-sug-nombre');
+              } else if (estadoActual && estadoActual.data && estadoActual.data.nombre) {
+                inputRenombrar.value = estadoActual.data.nombre;
+              }
+            }
+            editorEstado.nuevoNombre = inputRenombrar.value.trim();
+            inputRenombrar.focus();
+          } else {
+            inputRenombrar.style.display = 'none';
+            editorEstado.nuevoNombre = '';
+          }
+        }
+        ocultarMensajesEditor();
+        actualizarSugerenciasYPreview();
+      });
+    }
+
+    if (inputRenombrar) {
+      inputRenombrar.addEventListener('input', function () {
+        editorEstado.nuevoNombre = inputRenombrar.value.trim();
+        ocultarMensajesEditor();
+        if (previewEl && estadoActual && estadoActual.data) {
+          previewEl.innerHTML = generarSvgPreviewLocal(
+            obtenerNombrePreviewEditor(),
+            editorEstado.trastes,
+            editorEstado.baseFret,
+            obtenerNotacionActivaEditor()
+          );
         }
       });
     }
@@ -1725,6 +2182,15 @@
 
       var ctx = estadoActual.contexto;
       var dataPrev = estadoActual.data;
+      var nuevoNombreEnviar = '';
+      if (editorEstado.renombrarActivo) {
+        nuevoNombreEnviar = inputRenombrar ? inputRenombrar.value.trim() : (editorEstado.nuevoNombre || '').trim();
+        if (!nuevoNombreEnviar) {
+          mostrarErrorEditor('Escribe el nuevo nombre del acorde o desmarca la opción de renombrar.');
+          return;
+        }
+      }
+
       var payload = {
         root: dataPrev.root,
         mod: dataPrev.mod || '',
@@ -1732,7 +2198,8 @@
         notacion: ctx.notacion || 'american',
         base_fret: editorEstado.baseFret,
         trastes: editorEstado.trastes,
-        dedos: editorEstado.dedos
+        dedos: editorEstado.dedos,
+        nuevo_nombre_acorde: nuevoNombreEnviar
       };
 
       if (btnGuardarFigura) {
@@ -1760,10 +2227,15 @@
               invalidarCacheCancion(ctx.cancionId, resp.root, resp.mod, resp.bass);
               actualizarChipsPagina(resp.root, resp.mod, resp.bass, true, true);
               activarModoVista();
-              mostrarDiagramaEnModal(resp, ctx, 'Figura guardada para esta canción.');
+              mostrarDiagramaEnModal(resp, ctx, resp.mensaje || 'Figura guardada para esta canción.');
               var pagSvg = document.getElementById('pagina-diagrama-svg');
               if (pagSvg && resp.svg) {
                 pagSvg.innerHTML = resp.svg;
+              }
+              if (resp.renombrado) {
+                setTimeout(function () {
+                  window.location.reload();
+                }, 650);
               }
             } else {
               mostrarErrorEditor(resp.error || 'No pudimos guardar la figura. Revisa las posiciones.');

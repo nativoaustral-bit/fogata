@@ -1954,6 +1954,151 @@ class FigurasPersonalizadasCancionTest(TestCase):
         self.assertTrue(data['puede_editar'])
         self.assertEqual(data['digitacion']['trastes'], [-1, 3, 2, 0, 1, 0])
 
+    def test_identificacion_armonica_desde_trastes(self):
+        """
+        Verifica que el detector armónico sugiera correctamente acordes
+        mayores, menores, séptimas, suspendidos, slash y alterados en C y Do.
+        """
+        from apps.canciones.diagramas import identificar_acorde_desde_trastes
+
+        # C mayor (x32010)
+        sug_c = identificar_acorde_desde_trastes([-1, 3, 2, 0, 1, 0], notacion='american')
+        self.assertEqual(sug_c[0]['nombre'], 'C')
+        sug_do = identificar_acorde_desde_trastes([-1, 3, 2, 0, 1, 0], notacion='latin')
+        self.assertEqual(sug_do[0]['nombre'], 'Do')
+
+        # Am7 (x02010)
+        sug_am7 = identificar_acorde_desde_trastes([-1, 0, 2, 0, 1, 0], notacion='american')
+        self.assertEqual(sug_am7[0]['nombre'], 'Am7')
+        sug_lam7 = identificar_acorde_desde_trastes([-1, 0, 2, 0, 1, 0], notacion='latin')
+        self.assertEqual(sug_lam7[0]['nombre'], 'Lam7')
+
+        # Asus4 (x02230)
+        sug_asus4 = identificar_acorde_desde_trastes([-1, 0, 2, 2, 3, 0], notacion='american')
+        self.assertEqual(sug_asus4[0]['nombre'], 'Asus4')
+
+        # D/F# (200232)
+        sug_df = identificar_acorde_desde_trastes([2, 0, 0, 2, 3, 2], notacion='american')
+        self.assertEqual(sug_df[0]['nombre'], 'D/F#')
+
+        # Bdim7 (x2313x)
+        sug_bdim7 = identificar_acorde_desde_trastes([-1, 2, 3, 1, 3, -1], notacion='american')
+        self.assertEqual(sug_bdim7[0]['nombre'], 'Bdim7')
+
+        # E7b9 (020101)
+        sug_e7b9 = identificar_acorde_desde_trastes([0, 2, 0, 1, 0, 1], notacion='american')
+        self.assertEqual(sug_e7b9[0]['nombre'], 'E7b9')
+
+        # C9 (x3233x)
+        sug_c9 = identificar_acorde_desde_trastes([-1, 3, 2, 3, 3, -1], notacion='american')
+        self.assertEqual(sug_c9[0]['nombre'], 'C9')
+
+        # Una sola nota no debe inventar un acorde
+        self.assertEqual(identificar_acorde_desde_trastes([-1, -1, -1, -1, -1, 0]), [])
+
+    def test_renombrar_acorde_desde_editor_figuras_preserva_alineacion_y_aisla(self):
+        """
+        Permite renombrar el acorde en la canción al guardar una figura sugerida,
+        actualizando el contenido de esa canción y asociando la figura al nuevo nombre,
+        sin tocar otras canciones ni aceptar nombres inválidos.
+        """
+        import json
+        self.client.force_login(self.user_a)
+        url_guardar = reverse('canciones:guardar_figura_acorde', args=[self.cancion_a1.pk])
+
+        # Guardar figura previa para Am
+        self.FiguraAcordeCancion.objects.create(
+            cancion=self.cancion_a1,
+            pitch_raiz=9,
+            modificador='m',
+            bajo_pitch=-1,
+            base_fret=1,
+            trastes=[-1, 0, 2, 2, 1, 0]
+        )
+
+        # Rechazar intento de renombrar con nombre inválido / XSS
+        res_bad = self.client.post(
+            url_guardar,
+            data=json.dumps({
+                'root': 9,
+                'mod': 'm',
+                'base_fret': 1,
+                'trastes': [-1, 0, 2, 0, 1, 0],
+                'nuevo_nombre_acorde': '<script>x</script>'
+            }),
+            content_type='application/json'
+        )
+        self.assertEqual(res_bad.status_code, 400)
+        self.cancion_a1.refresh_from_db()
+        self.assertNotIn('<script>', self.cancion_a1.contenido)
+
+        # Renombrar Am -> Am7 con su digitación x02010
+        res_ok = self.client.post(
+            url_guardar,
+            data=json.dumps({
+                'root': 9,
+                'mod': 'm',
+                'base_fret': 1,
+                'trastes': [-1, 0, 2, 0, 1, 0],
+                'dedos': [0, 0, 2, 0, 1, 0],
+                'notacion': 'american',
+                'nuevo_nombre_acorde': 'Am7'
+            }),
+            content_type='application/json'
+        )
+        self.assertEqual(res_ok.status_code, 200)
+        data = json.loads(res_ok.content.decode('utf-8'))
+        self.assertTrue(data['ok'])
+        self.assertTrue(data['renombrado'])
+        self.assertEqual(data['reemplazos'], 1)
+        self.assertEqual(data['nombre'], 'Am7')
+        self.assertEqual(data['sugerencias'][0]['nombre'], 'Am7')
+
+        # El texto de cancion_a1 ahora tiene Am7 en lugar de Am, manteniendo la letra
+        self.cancion_a1.refresh_from_db()
+        self.assertIn('Am7', self.cancion_a1.contenido)
+        self.assertIn('Verso dos de prueba', self.cancion_a1.contenido)
+
+        # La figura ahora está asociada a Am7 (9, 'm7', -1) y no queda huérfana en Am
+        self.assertTrue(
+            self.FiguraAcordeCancion.objects.filter(
+                cancion=self.cancion_a1, pitch_raiz=9, modificador='m7', bajo_pitch=-1
+            ).exists()
+        )
+        self.assertFalse(
+            self.FiguraAcordeCancion.objects.filter(
+                cancion=self.cancion_a1, pitch_raiz=9, modificador='m', bajo_pitch=-1
+            ).exists()
+        )
+
+        # Otras canciones no resultan afectadas
+        self.cancion_a2.refresh_from_db()
+        self.assertEqual(self.cancion_a2.contenido, "G        C\nOtra letra distinta")
+
+    def test_svg_muestra_nombres_de_notas_en_las_posiciones(self):
+        """
+        Verifica que el SVG generado muestre el nombre de la nota que suena en
+        cada pisada (ej. en C x32010: C en traste 1, E en traste 2, C en traste 3;
+        y Do/Mi/Do en notación latina) en lugar de números de dedos.
+        """
+        from apps.canciones.diagramas import obtener_info_diagrama
+
+        info_am = obtener_info_diagrama(0, '', None, notacion='american')
+        self.assertTrue(info_am['disponible'])
+        # C mayor (x32010): 5ª traste 3 = C, 4ª traste 2 = E, 2ª traste 1 = C
+        self.assertIn('>C</text>', info_am['svg'])
+        self.assertIn('>E</text>', info_am['svg'])
+        self.assertNotIn('>1</text>', info_am['svg'])
+        self.assertNotIn('>2</text>', info_am['svg'])
+        self.assertNotIn('>3</text>', info_am['svg'])
+
+        info_lat = obtener_info_diagrama(0, '', None, notacion='latin')
+        self.assertTrue(info_lat['disponible'])
+        self.assertIn('>Do</text>', info_lat['svg'])
+        self.assertIn('>Mi</text>', info_lat['svg'])
+
+
+
 
 
 

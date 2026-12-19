@@ -463,7 +463,9 @@ def generar_svg_acorde(
     digitacion: DigitacionAcorde,
     nombre_mostrar: str,
     ancho: int = 180,
-    alto: int = 220
+    alto: int = 220,
+    notacion: str = 'american',
+    usar_bemoles: bool = False
 ) -> str:
     """
     Genera un diagrama de guitarra vectorial puro en SVG.
@@ -577,7 +579,7 @@ def generar_svg_acorde(
                 f'rx="5.5" ry="5.5" fill="#ff9800" opacity="0.9" />'
             )
 
-    # Puntos de Digitación (Círculos)
+    # Puntos de Digitación (Círculos con el nombre de la nota que suena en cada posición)
     for cuerda_idx, traste in enumerate(digitacion.trastes):
         if traste > 0:
             rel_fret = traste - base_fret + 1
@@ -585,18 +587,34 @@ def generar_svg_acorde(
                 dot_x = margin_x + (cuerda_idx * string_spacing)
                 dot_y = top_y + ((rel_fret - 1) * fret_height) + (fret_height // 2)
                 partes.append(
-                    f'<circle cx="{dot_x}" cy="{dot_y}" r="6.5" fill="#ffffff" '
+                    f'<circle cx="{dot_x}" cy="{dot_y}" r="8" fill="#ffffff" '
                     f'stroke="#ff9800" stroke-width="2" />'
                 )
 
-                # Número de dedo si está disponible
-                if digitacion.dedos and digitacion.dedos[cuerda_idx] > 0:
-                    dedo_num = digitacion.dedos[cuerda_idx]
-                    partes.append(
-                        f'<text x="{dot_x}" y="{dot_y + 3.8}" text-anchor="middle" '
-                        f'fill="#000000" font-family="sans-serif" font-size="10" '
-                        f'font-weight="bold">{dedo_num}</text>'
-                    )
+                pitch_nota = (CUERDAS_AFINACION_ESTANDAR[cuerda_idx] + traste) % 12
+                nota_label = pitch_class_a_nota(
+                    pitch_nota,
+                    usar_bemoles=usar_bemoles,
+                    notacion=notacion
+                )
+                if len(nota_label) <= 1:
+                    font_sz = "9.5"
+                    y_off = 3.4
+                elif len(nota_label) == 2:
+                    font_sz = "7.6"
+                    y_off = 2.8
+                elif len(nota_label) == 3:
+                    font_sz = "6.2"
+                    y_off = 2.3
+                else:
+                    font_sz = "5.4"
+                    y_off = 2.0
+
+                partes.append(
+                    f'<text x="{dot_x}" y="{dot_y + y_off:.1f}" text-anchor="middle" '
+                    f'fill="#000000" font-family="sans-serif" font-size="{font_sz}" '
+                    f'font-weight="bold">{escape(nota_label)}</text>'
+                )
 
     partes.append('</svg>')
     return mark_safe("".join(partes))
@@ -789,7 +807,12 @@ def obtener_info_diagrama(
             'digitacion': serializar_digitacion(None),
         }
 
-    svg = generar_svg_acorde(digitacion, nombre_mostrar=nombre_completo)
+    svg = generar_svg_acorde(
+        digitacion,
+        nombre_mostrar=nombre_completo,
+        notacion=notacion,
+        usar_bemoles=usar_bemoles
+    )
 
     return {
         'disponible': True,
@@ -888,5 +911,125 @@ def extraer_acordes_con_figuras(
                 'es_personalizada': es_personalizada,
                 'tiene_diagrama': es_personalizada or tiene_estandar,
             })
+
+    return resultado
+
+
+# =============================================================================
+# 7. Identificación Armónica de Acordes desde Digitación (Afinación Estándar)
+# =============================================================================
+
+# (modificador, conjunto de intervalos requeridos en semitonos, peso base)
+FORMULAS_IDENTIFICACION_ACORDES: List[Tuple[str, Set[int], int]] = [
+    ('', {0, 4, 7}, 100),
+    ('m', {0, 3, 7}, 100),
+    ('7', {0, 4, 7, 10}, 96),
+    ('maj7', {0, 4, 7, 11}, 95),
+    ('m7', {0, 3, 7, 10}, 95),
+    ('5', {0, 7}, 90),
+    ('dim7', {0, 3, 6, 9}, 90),
+    ('sus4', {0, 5, 7}, 89),
+    ('sus2', {0, 2, 7}, 89),
+    ('m7b5', {0, 3, 6, 10}, 88),
+    ('add9', {0, 2, 4, 7}, 87),
+    ('9', {0, 2, 4, 7, 10}, 86),
+    ('9', {0, 2, 4, 10}, 85),
+    ('7b9', {0, 1, 4, 7, 10}, 85),
+    ('7b9', {0, 1, 4, 10}, 84),
+    ('7sus4', {0, 5, 7, 10}, 85),
+    ('6', {0, 4, 7, 9}, 84),
+    ('m6', {0, 3, 7, 9}, 84),
+    ('m9', {0, 2, 3, 7, 10}, 84),
+    ('m9', {0, 2, 3, 10}, 83),
+    ('maj9', {0, 2, 4, 7, 11}, 84),
+    ('maj9', {0, 2, 4, 11}, 83),
+    ('7', {0, 4, 10}, 83),
+    ('maj7', {0, 4, 11}, 82),
+    ('m7', {0, 3, 10}, 82),
+    ('madd9', {0, 2, 3, 7}, 82),
+    ('dim', {0, 3, 6}, 80),
+    ('m(maj7)', {0, 3, 7, 11}, 79),
+    ('6/9', {0, 2, 4, 7, 9}, 78),
+    ('6/9', {0, 2, 4, 9}, 77),
+    ('aug', {0, 4, 8}, 76),
+]
+
+
+def identificar_acorde_desde_trastes(
+    trastes: List[int],
+    notacion: str = 'american',
+    usar_bemoles: bool = False,
+    prefer_root: Optional[int] = None,
+    max_resultados: int = 3
+) -> List[Dict[str, Any]]:
+    """
+    Analiza las notas sonantes de una digitación de 6 cuerdas en afinación estándar
+    EADGBE y devuelve hasta `max_resultados` nombres de acordes sugeridos ordenados
+    por relevancia armónica (priorizando la nota del bajo como raíz).
+    """
+    if not isinstance(trastes, list) or len(trastes) != 6:
+        return []
+
+    pitches, bajo_pitch = calcular_clases_altura(trastes)
+    if len(pitches) < 2 or bajo_pitch is None:
+        return []
+
+    candidatos: Dict[Tuple[int, str, Optional[int]], Dict[str, Any]] = {}
+
+    for root in sorted(pitches):
+        intervalos = {(p - root) % 12 for p in pitches}
+        for mod, formula, peso_base in FORMULAS_IDENTIFICACION_ACORDES:
+            if intervalos != formula:
+                continue
+
+            es_bajo_raiz = (root == bajo_pitch)
+            bajo_slash = None if es_bajo_raiz else bajo_pitch
+
+            score = peso_base
+            if es_bajo_raiz:
+                score += 40
+            else:
+                # Slash chord (inversión): puntuación moderada
+                score += 10
+
+            if (root, mod, bajo_slash) in BIBLIOTECA_ACORDES:
+                score += 5
+
+            if prefer_root is not None and root == prefer_root:
+                score += 2
+
+            clave = (root, mod, bajo_slash)
+            if clave not in candidatos or score > candidatos[clave]['score']:
+                nom_am = pitch_class_a_nota(root, usar_bemoles=usar_bemoles, notacion='american') + mod
+                nom_lat = pitch_class_a_nota(root, usar_bemoles=usar_bemoles, notacion='latin') + mod
+                if bajo_slash is not None:
+                    nom_am += f"/{pitch_class_a_nota(bajo_slash, usar_bemoles=usar_bemoles, notacion='american')}"
+                    nom_lat += f"/{pitch_class_a_nota(bajo_slash, usar_bemoles=usar_bemoles, notacion='latin')}"
+
+                candidatos[clave] = {
+                    'nombre': nom_lat if notacion == 'latin' else nom_am,
+                    'nombre_american': nom_am,
+                    'nombre_latin': nom_lat,
+                    'root': root,
+                    'mod': mod,
+                    'bass': bajo_slash,
+                    'score': score,
+                }
+
+    ordenados = sorted(
+        candidatos.values(),
+        key=lambda c: (-c['score'], len(c['nombre']), c['nombre'])
+    )
+
+    resultado: List[Dict[str, Any]] = []
+    for item in ordenados[:max_resultados]:
+        resultado.append({
+            'nombre': item['nombre'],
+            'nombre_american': item['nombre_american'],
+            'nombre_latin': item['nombre_latin'],
+            'root': item['root'],
+            'mod': item['mod'],
+            'bass': item['bass'],
+        })
 
     return resultado

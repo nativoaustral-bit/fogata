@@ -67,28 +67,40 @@
           </button>
         </div>
 
-        <!-- Selector opcional de número de dedo -->
-        <div class="editor-dedos-row" role="group" aria-label="Número de dedo opcional">
-          <span class="editor-control-label">Dedo:</span>
-          <div class="editor-dedos-pills" id="editor-dedos-pills">
-            <button type="button" class="editor-dedo-pill active" data-dedo="0" title="Sin número de dedo">—</button>
-            <button type="button" class="editor-dedo-pill" data-dedo="1" title="Dedo 1 (índice)">1</button>
-            <button type="button" class="editor-dedo-pill" data-dedo="2" title="Dedo 2 (medio)">2</button>
-            <button type="button" class="editor-dedo-pill" data-dedo="3" title="Dedo 3 (anular)">3</button>
-            <button type="button" class="editor-dedo-pill" data-dedo="4" title="Dedo 4 (meñique)">4</button>
-          </div>
-        </div>
-
         <!-- Área principal: diapasón táctil de 6 cuerdas + vista previa SVG en vivo -->
         <div class="editor-workspace">
           <div class="editor-fretboard-wrap">
-            <p class="editor-hint">Toca <strong>X / 0</strong> arriba para silenciar o dejar al aire, y toca los trastes para marcar pisadas.</p>
+            <p class="editor-hint">Toca o arrastra los puntos en el mástil. Toca <strong>0 / X</strong> arriba para cuerdas al aire o silenciadas.</p>
             <div id="editor-fretboard-grid" class="editor-fretboard-grid" role="grid" aria-label="Diapasón interactivo de 6 cuerdas"></div>
           </div>
 
           <div class="editor-preview-wrap">
             <span class="editor-preview-label">Vista previa</span>
             <div id="editor-figura-preview" class="editor-figura-preview"></div>
+          </div>
+        </div>
+
+        <!-- Identificación armónica en vivo y opción de renombrar en la canción -->
+        <div id="editor-sugerencia-box" class="editor-sugerencia-box">
+          <div class="editor-sugerencia-header">
+            <span class="editor-sugerencia-label">🎵 Detectado:</span>
+            <div id="editor-sugerencias-pills" class="editor-sugerencias-pills"></div>
+          </div>
+
+          <div class="editor-renombrar-row">
+            <label class="editor-renombrar-check" for="editor-check-renombrar">
+              <input type="checkbox" id="editor-check-renombrar">
+              <span>Renombrar acorde en esta canción</span>
+            </label>
+            <input type="text"
+                   id="editor-input-renombrar"
+                   class="editor-renombrar-input"
+                   placeholder="Ej: Am7, Sol, D/F#"
+                   autocomplete="off"
+                   autocapitalize="none"
+                   spellcheck="false"
+                   style="display: none;"
+                   aria-label="Nuevo nombre del acorde">
           </div>
         </div>
 

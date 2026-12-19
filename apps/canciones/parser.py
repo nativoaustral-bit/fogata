@@ -529,6 +529,78 @@ def reemplazar_acorde_en_contenido(
     return (False, contenido, "Modo de reemplazo no válido.")
 
 
+def renombrar_acorde_por_clave(
+    contenido: str,
+    pitch_raiz_objetivo: int,
+    mod_norm_objetivo: str,
+    bajo_pitch_objetivo: int,
+    nuevo_acorde: str
+) -> Tuple[bool, str, int, str]:
+    """
+    Reemplaza todas las apariciones en `contenido` cuyo acorde normalizado
+    coincida con `(pitch_raiz_objetivo, mod_norm_objetivo, bajo_pitch_objetivo)`
+    por `nuevo_acorde`, preservando la alineación horizontal exacta de letras y
+    acordes contiguos mediante `compensar_espacios_en_linea`.
+    Retorna: (exito, nuevo_contenido, reemplazos_realizados, mensaje_error).
+    """
+    from apps.canciones.diagramas import normalizar_modificador
+
+    nuevo_acorde_limpio = (nuevo_acorde or '').strip()
+    if not nuevo_acorde_limpio:
+        return (False, contenido, 0, "El nuevo nombre de acorde no puede estar vacío.")
+
+    if not validar_token_acorde(nuevo_acorde_limpio):
+        return (False, contenido, 0, "El nuevo nombre de acorde no es válido.")
+
+    lineas_musicales = parse_cancion(contenido)
+    nuevas_lineas: List[str] = []
+    total_reemplazos = 0
+
+    for lm in lineas_musicales:
+        tokens_coincidentes: List[AcordeToken] = []
+        for tok in lm.tokens_acorde:
+            p_r = obtener_pitch_class(tok.nota_raiz, tok.alteracion)
+            if p_r != pitch_raiz_objetivo:
+                continue
+            if normalizar_modificador(tok.modificador) != mod_norm_objetivo:
+                continue
+            p_b = -1
+            if tok.bajo_slash:
+                val_b = validar_token_acorde(tok.bajo_slash)
+                if val_b:
+                    pb_calc = obtener_pitch_class(val_b[0], val_b[1])
+                    if pb_calc is not None:
+                        p_b = pb_calc
+            if p_b != bajo_pitch_objetivo:
+                continue
+            tokens_coincidentes.append(tok)
+
+        if not tokens_coincidentes:
+            nuevas_lineas.append(lm.texto_original)
+            continue
+
+        tokens_ordenados = sorted(
+            tokens_coincidentes,
+            key=lambda t: t.columna_inicio,
+            reverse=True
+        )
+        texto_linea = lm.texto_original
+        for tok in tokens_ordenados:
+            texto_linea = compensar_espacios_en_linea(
+                texto_linea,
+                tok.columna_inicio,
+                tok.columna_fin,
+                tok.texto_original,
+                nuevo_acorde_limpio,
+                es_embebido=tok.es_embebido
+            )
+            total_reemplazos += 1
+
+        nuevas_lineas.append(texto_linea)
+
+    return (True, "\n".join(nuevas_lineas), total_reemplazos, "")
+
+
 # =============================================================================
 # 4. Clasificador y Parser Línea a Línea
 # =============================================================================

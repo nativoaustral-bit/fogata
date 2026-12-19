@@ -71,22 +71,19 @@ self.addEventListener('fetch', function (event) {
 
   var url = new URL(req.url);
 
-  // A. Recursos estáticos de la aplicación (CSS, JS, iconos, manifest) -> Cache First
+  // A. Recursos estáticos de la aplicación (CSS, JS, iconos, manifest) -> Network First con fallback a caché
   if (url.pathname.indexOf('/static/') === 0 || url.pathname === '/manifest.webmanifest') {
     event.respondWith(
-      caches.match(req).then(function (cached) {
-        if (cached) {
-          return cached;
+      fetch(req).then(function (networkResponse) {
+        if (networkResponse && networkResponse.ok) {
+          var clone = networkResponse.clone();
+          caches.open(CACHE_STATIC).then(function (cache) {
+            cache.put(req, clone);
+          });
         }
-        return fetch(req).then(function (networkResponse) {
-          if (networkResponse && networkResponse.ok) {
-            var clone = networkResponse.clone();
-            caches.open(CACHE_STATIC).then(function (cache) {
-              cache.put(req, clone);
-            });
-          }
-          return networkResponse;
-        });
+        return networkResponse;
+      }).catch(function () {
+        return caches.match(req);
       })
     );
     return;

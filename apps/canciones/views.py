@@ -343,6 +343,7 @@ def _parsear_payload_figura(request):
         'trastes': request.POST.get('trastes', ''),
         'dedos': request.POST.get('dedos', ''),
         'cejilla': request.POST.get('cejilla', ''),
+        'nuevo_nombre_acorde': request.POST.get('nuevo_nombre_acorde', ''),
         'return_url': request.POST.get('return_url', ''),
     }
     return data, is_ajax, ""
@@ -406,7 +407,17 @@ def guardar_figura_acorde(request, pk):
         return HttpResponseNotAllowed(['POST'])
 
     cancion = get_object_or_404(Cancion, pk=pk, propietario=request.user)
-    from .diagramas import validar_datos_figura, obtener_info_diagrama
+    from .diagramas import (
+        validar_datos_figura,
+        obtener_info_diagrama,
+        normalizar_modificador,
+        identificar_acorde_desde_trastes,
+    )
+    from .parser import (
+        validar_token_acorde,
+        obtener_pitch_class,
+        renombrar_acorde_por_clave,
+    )
 
     data, is_ajax, parse_err = _parsear_payload_figura(request)
     if parse_err:
@@ -458,18 +469,95 @@ def guardar_figura_acorde(request, pk):
         messages.error(request, val_err)
         return redirect('canciones:detalle', pk=cancion.pk)
 
-    FiguraAcordeCancion.objects.update_or_create(
-        cancion=cancion,
-        pitch_raiz=root,
-        modificador=mod_norm,
-        bajo_pitch=bass_db,
-        defaults={
-            'base_fret': digitacion.base_fret,
-            'trastes': list(digitacion.trastes),
-            'dedos': list(digitacion.dedos) if digitacion.dedos else [],
-            'cejilla': list(digitacion.cejilla) if digitacion.cejilla else None,
-        }
-    )
+    # Opción explícita de renombrar el acorde en esta canción
+    nuevo_nombre_raw = data.get('nuevo_nombre_acorde', '')
+    nuevo_nombre = nuevo_nombre_raw.strip() if isinstance(nuevo_nombre_raw, str) else ''
+
+    target_root = root
+    target_mod_norm = mod_norm
+    target_bajo_pitch = bajo_pitch
+    target_bass_db = bass_db
+    renombrado = False
+    reemplazos = 0
+
+    if nuevo_nombre:
+        val_nuevo = validar_token_acorde(nuevo_nombre)
+        if not val_nuevo:
+            err_nom = f"«{nuevo_nombre}» no es un nombre de acorde válido."
+            if is_ajax:
+                return JsonResponse({'ok': False, 'error': err_nom}, status=400)
+            messages.error(request, err_nom)
+            return redirect('canciones:detalle', pk=cancion.pk)
+
+        n_raiz, n_acc, n_mod, n_bajo = val_nuevo
+        n_root = obtener_pitch_class(n_raiz, n_acc)
+        if n_root is None:
+            err_nom = f"«{nuevo_nombre}» no es un nombre de acorde válido."
+            if is_ajax:
+                return JsonResponse({'ok': False, 'error': err_nom}, status=400)
+            messages.error(request, err_nom)
+            return redirect('canciones:detalle', pk=cancion.pk)
+
+        n_mod_norm = normalizar_modificador(n_mod)
+        n_bajo_pitch = None
+        if n_bajo:
+            vb = validar_token_acorde(n_bajo)
+            if vb:
+                n_bajo_pitch = obtener_pitch_class(vb[0], vb[1])
+        n_bass_db = n_bajo_pitch if n_bajo_pitch is not None else -1
+
+        target_root = n_root
+        target_mod_norm = n_mod_norm
+        target_bajo_pitch = n_bajo_pitch
+        target_bass_db = n_bass_db
+
+        # Alinear la notación de respuesta con el nuevo nombre elegido
+        if n_raiz.capitalize() in ('Do', 'Re', 'Mi', 'Fa', 'Sol', 'La', 'Si'):
+            notacion = 'latin'
+        else:
+            notacion = 'american'
+
+    with transaction.atomic():
+        if nuevo_nombre:
+            ok_ren, nuevo_contenido, num_reemp, err_ren = renombrar_acorde_por_clave(
+                contenido=cancion.contenido,
+                pitch_raiz_objetivo=root,
+                mod_norm_objetivo=mod_norm,
+                bajo_pitch_objetivo=bass_db,
+                nuevo_acorde=nuevo_nombre
+            )
+            if not ok_ren:
+                if is_ajax:
+                    return JsonResponse({'ok': False, 'error': err_ren}, status=400)
+                messages.error(request, err_ren)
+                return redirect('canciones:detalle', pk=cancion.pk)
+
+            if num_reemp > 0:
+                cancion.contenido = nuevo_contenido
+                cancion.save(update_fields=['contenido', 'updated_at'])
+                renombrado = True
+                reemplazos = num_reemp
+
+            if (target_root, target_mod_norm, target_bass_db) != (root, mod_norm, bass_db):
+                FiguraAcordeCancion.objects.filter(
+                    cancion=cancion,
+                    pitch_raiz=root,
+                    modificador=mod_norm,
+                    bajo_pitch=bass_db
+                ).delete()
+
+        FiguraAcordeCancion.objects.update_or_create(
+            cancion=cancion,
+            pitch_raiz=target_root,
+            modificador=target_mod_norm,
+            bajo_pitch=target_bass_db,
+            defaults={
+                'base_fret': digitacion.base_fret,
+                'trastes': list(digitacion.trastes),
+                'dedos': list(digitacion.dedos) if digitacion.dedos else [],
+                'cejilla': list(digitacion.cejilla) if digitacion.cejilla else None,
+            }
+        )
 
     registrar_evento(
         usuario=request.user,
@@ -480,14 +568,26 @@ def guardar_figura_acorde(request, pk):
 
     usar_bemoles = _obtener_usar_bemoles_cancion(cancion)
     info = obtener_info_diagrama(
-        pitch_raiz=root,
-        modificador=mod_norm,
-        bajo_pitch=bajo_pitch,
+        pitch_raiz=target_root,
+        modificador=target_mod_norm,
+        bajo_pitch=target_bajo_pitch,
         notacion=notacion,
         usar_bemoles=usar_bemoles,
         afinacion=cancion.afinacion,
         digitacion_personalizada=digitacion,
         semitonos=0
+    )
+    sugerencias = identificar_acorde_desde_trastes(
+        trastes=list(digitacion.trastes),
+        notacion=notacion,
+        usar_bemoles=usar_bemoles,
+        prefer_root=target_root
+    )
+
+    msg_ok = (
+        f"Acorde renombrado a {nuevo_nombre} y figura guardada para esta canción."
+        if renombrado
+        else "Figura guardada para esta canción."
     )
 
     if is_ajax:
@@ -496,20 +596,24 @@ def guardar_figura_acorde(request, pk):
             'disponible': info['disponible'],
             'nombre': info['nombre'],
             'svg': info['svg'],
-            'mensaje': "Figura guardada para esta canción.",
+            'mensaje': msg_ok,
             'advertencia_afinacion': info['advertencia_afinacion'],
             'es_personalizada': True,
             'tiene_predeterminada': info['tiene_predeterminada'],
             'es_transpuesto': False,
             'puede_editar': True,
-            'root': root,
+            'renombrado': renombrado,
+            'reemplazos': reemplazos,
+            'nombre_nuevo': nuevo_nombre if renombrado else info['nombre'],
+            'root': target_root,
             'mod': info['mod_normalizado'],
-            'bass': bajo_pitch,
+            'bass': target_bajo_pitch,
             'notacion': notacion,
             'digitacion': info['digitacion'],
+            'sugerencias': sugerencias,
         })
 
-    messages.success(request, f"Figura de {info['nombre']} guardada para esta canción.")
+    messages.success(request, msg_ok)
     return redirect('canciones:detalle', pk=cancion.pk)
 
 
@@ -805,8 +909,8 @@ def diagramas_batch(request):
             nom_am += f"/{pitch_class_a_nota(bass, notacion='american')}"
             nom_lat += f"/{pitch_class_a_nota(bass, notacion='latin')}"
 
-        svg_am = generar_svg_acorde(digitacion, nombre_mostrar=nom_am)
-        svg_lat = generar_svg_acorde(digitacion, nombre_mostrar=nom_lat)
+        svg_am = generar_svg_acorde(digitacion, nombre_mostrar=nom_am, notacion='american')
+        svg_lat = generar_svg_acorde(digitacion, nombre_mostrar=nom_lat, notacion='latin')
 
         items[key] = {
             'root': root,
