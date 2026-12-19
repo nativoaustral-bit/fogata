@@ -2097,6 +2097,175 @@ class FigurasPersonalizadasCancionTest(TestCase):
         self.assertIn('>Do</text>', info_lat['svg'])
         self.assertIn('>Mi</text>', info_lat['svg'])
 
+    def test_guardar_y_renderizar_figura_con_cejilla_y_rechazar_invalida(self):
+        """
+        Verifica creación, persistencia, visualización SVG (rectángulo de barra)
+        y validación de seguridad de acordes con cejilla completa, parcial y mini-cejilla.
+        """
+        import json
+        self.client.force_login(self.user_a)
+        url_guardar = reverse('canciones:guardar_figura_acorde', args=[self.cancion_a1.pk])
+
+        # 1. Cejilla completa de 6ª a 1ª (F en traste 1: [1, 3, 3, 2, 1, 1], cejilla [1, 6, 1])
+        res_f = self.client.post(
+            url_guardar,
+            data=json.dumps({
+                'root': 5,
+                'mod': '',
+                'bass': None,
+                'notacion': 'american',
+                'base_fret': 1,
+                'trastes': [1, 3, 3, 2, 1, 1],
+                'cejilla': [1, 6, 1],
+            }),
+            content_type='application/json'
+        )
+        self.assertEqual(res_f.status_code, 200)
+        data_f = json.loads(res_f.content.decode('utf-8'))
+        self.assertTrue(data_f['ok'])
+        self.assertEqual(data_f['digitacion']['cejilla'], [1, 6, 1])
+        self.assertEqual(data_f['digitacion']['trastes'], [1, 3, 3, 2, 1, 1])
+        self.assertIn('<rect ', data_f['svg'])
+
+        # Confirmar persistencia en BD y al volver a consultar ver_diagrama
+        fig_f = self.FiguraAcordeCancion.objects.get(
+            cancion=self.cancion_a1, pitch_raiz=5, modificador='', bajo_pitch=-1
+        )
+        self.assertEqual(fig_f.cejilla, [1, 6, 1])
+
+        res_get = self.client.get(
+            reverse('canciones:ver_diagrama'),
+            {'root': '5', 'mod': '', 'cancion_id': self.cancion_a1.pk, 'format': 'json'}
+        )
+        self.assertEqual(res_get.status_code, 200)
+        data_get = json.loads(res_get.content.decode('utf-8'))
+        self.assertEqual(data_get['digitacion']['cejilla'], [1, 6, 1])
+        self.assertIn('<rect ', data_get['svg'])
+
+        # 2. Cejilla desde 5ª a 1ª en traste superior (Bm en traste 2)
+        res_bm = self.client.post(
+            url_guardar,
+            data=json.dumps({
+                'root': 11,
+                'mod': 'm',
+                'base_fret': 2,
+                'trastes': [-1, 2, 4, 4, 3, 2],
+                'cejilla': [2, 5, 1],
+            }),
+            content_type='application/json'
+        )
+        self.assertEqual(res_bm.status_code, 200)
+        data_bm = json.loads(res_bm.content.decode('utf-8'))
+        self.assertEqual(data_bm['digitacion']['cejilla'], [2, 5, 1])
+        self.assertIn('<rect ', data_bm['svg'])
+
+        # 3. Mini-cejilla de 2ª a 1ª (F reducido: xx3211)
+        res_mini = self.client.post(
+            url_guardar,
+            data=json.dumps({
+                'root': 5,
+                'mod': '',
+                'base_fret': 1,
+                'trastes': [-1, -1, 3, 2, 1, 1],
+                'cejilla': [1, 2, 1],
+            }),
+            content_type='application/json'
+        )
+        self.assertEqual(res_mini.status_code, 200)
+        data_mini = json.loads(res_mini.content.decode('utf-8'))
+        self.assertEqual(data_mini['digitacion']['cejilla'], [1, 2, 1])
+
+        # 4. Cejillas inválidas deben ser rechazadas con HTTP 400
+        for cej_invalida in ([9, 6, 1], [1, 2, 5], [1, 6], ['1', 6, 1]):
+            res_bad = self.client.post(
+                url_guardar,
+                data=json.dumps({
+                    'root': 5,
+                    'mod': '',
+                    'base_fret': 1,
+                    'trastes': [1, 3, 3, 2, 1, 1],
+                    'cejilla': cej_invalida,
+                }),
+                content_type='application/json'
+            )
+            self.assertEqual(res_bad.status_code, 400, f"Debió rechazar cejilla inválida {cej_invalida}")
+
+    def test_guardar_acordes_de_4_a_6_notas_y_detector_cuatriadas(self):
+        """
+        Verifica que el editor permita guardar digitaciones con 4, 5 y 6 notas
+        pisadas sin tope artificial de 3 notas, y que el detector reconozca
+        cuatríadas y acordes extendidos habituales de guitarra.
+        """
+        import json
+        from apps.canciones.diagramas import identificar_acorde_desde_trastes
+
+        self.client.force_login(self.user_a)
+        url_guardar = reverse('canciones:guardar_figura_acorde', args=[self.cancion_a1.pk])
+
+        # Acorde de 4 pisadas (C7: x32310 -> 4 notas pisadas + 1 al aire)
+        res_c7 = self.client.post(
+            url_guardar,
+            data=json.dumps({
+                'root': 0,
+                'mod': '7',
+                'base_fret': 1,
+                'trastes': [-1, 3, 2, 3, 1, 0],
+            }),
+            content_type='application/json'
+        )
+        self.assertEqual(res_c7.status_code, 200)
+        data_c7 = json.loads(res_c7.content.decode('utf-8'))
+        self.assertEqual(data_c7['digitacion']['trastes'], [-1, 3, 2, 3, 1, 0])
+        self.assertEqual(data_c7['sugerencias'][0]['nombre'], 'C7')
+
+        # Acorde de 4 pisadas en posición avanzada (E7#9 Hendrix: x7678x)
+        res_hendrix = self.client.post(
+            url_guardar,
+            data=json.dumps({
+                'root': 4,
+                'mod': '7#9',
+                'base_fret': 6,
+                'trastes': [-1, 7, 6, 7, 8, -1],
+            }),
+            content_type='application/json'
+        )
+        self.assertEqual(res_hendrix.status_code, 200)
+        data_h = json.loads(res_hendrix.content.decode('utf-8'))
+        self.assertEqual(data_h['digitacion']['trastes'], [-1, 7, 6, 7, 8, -1])
+        self.assertEqual(data_h['sugerencias'][0]['nombre'], 'E7#9')
+
+        # Acorde de 6 cuerdas pisadas (G13 barre: 353453)
+        res_g13 = self.client.post(
+            url_guardar,
+            data=json.dumps({
+                'root': 7,
+                'mod': '13',
+                'base_fret': 3,
+                'trastes': [3, 5, 3, 4, 5, 3],
+                'cejilla': [3, 6, 1],
+            }),
+            content_type='application/json'
+        )
+        self.assertEqual(res_g13.status_code, 200)
+        data_g13 = json.loads(res_g13.content.decode('utf-8'))
+        self.assertEqual(data_g13['digitacion']['trastes'], [3, 5, 3, 4, 5, 3])
+        self.assertEqual(data_g13['sugerencias'][0]['nombre'], 'G13')
+
+        # Detector armónico de nuevas fórmulas de 4+ notas
+        self.assertEqual(identificar_acorde_desde_trastes([-1, 0, 2, 0, 3, 0], prefer_root=9)[0]['nombre'], 'A7sus4')
+        self.assertEqual(identificar_acorde_desde_trastes([5, -1, 5, 5, 3, -1], prefer_root=9)[0]['nombre'], 'Am11')
+        self.assertEqual(identificar_acorde_desde_trastes([0, 3, 0, 1, 1, 0], prefer_root=4)[0]['nombre'], 'E7#5')
+        self.assertEqual(identificar_acorde_desde_trastes([0, 2, 0, 1, 0, 1], prefer_root=4)[0]['nombre'], 'E7b9')
+        self.assertEqual(identificar_acorde_desde_trastes([-1, 0, 2, 0, 0, 0], prefer_root=9)[0]['nombre'], 'A7sus2')
+        self.assertEqual(identificar_acorde_desde_trastes([-1, 0, 2, 2, 1, 3], prefer_root=9)[0]['nombre'], 'Am7')
+
+        # Comprobar controles de cejilla presentes en la pantalla de detalle/modal
+        res_det = self.client.get(reverse('canciones:detalle', args=[self.cancion_a1.pk]))
+        self.assertContains(res_det, 'id="editor-cejilla-pills"')
+        self.assertContains(res_det, 'data-cejilla="6"')
+        self.assertContains(res_det, 'data-cejilla="5"')
+        self.assertContains(res_det, 'data-cejilla="2"')
+
 
 class ImpresionCancionAtrilTest(TestCase):
     """

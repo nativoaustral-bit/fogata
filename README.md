@@ -410,11 +410,11 @@ source .venv/bin/activate
 # 1. Comprobación de configuración Django
 python manage.py check
 
-# 2. Ejecutar la suite completa de pruebas unitarias e integración (250 tests)
+# 2. Ejecutar la suite completa de pruebas unitarias e integración (252 tests)
 python manage.py test
 
 # 3. Ejecutar pruebas de módulos específicos
-python manage.py test apps.canciones      # Motor musical, parser, diagramas, figuras e impresión (96 tests)
+python manage.py test apps.canciones      # Motor musical, parser, diagramas, figuras e impresión (98 tests)
 python manage.py test apps.entrenamiento  # Entrena tu oído, notas, acordes, Pro (21 tests)
 python manage.py test apps.pagos          # Pasarela Flow, webhooks, reconciliación (30 tests)
 python manage.py test apps.core           # Autenticación, planes, límites, login (37 tests)

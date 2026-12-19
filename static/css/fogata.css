@@ -1712,12 +1712,13 @@ body {
 .editor-dedo-pill {
   min-width: 36px;
   min-height: 36px;
+  padding: 0 8px;
   border-radius: 8px;
   border: 1px solid #333333;
   background: #121212;
   color: #cccccc;
   font-weight: 700;
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -1728,6 +1729,26 @@ body {
   background: #ff9800;
   border-color: #ff9800;
   color: #000000;
+}
+
+.editor-cejilla-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.editor-cejilla-pills {
+  display: inline-flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.editor-cejilla-traste-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .editor-workspace {
@@ -1854,6 +1875,21 @@ body {
   border-color: #ff9800;
   background: rgba(255, 152, 0, 0.16);
   outline: none;
+}
+
+.editor-fret-cell.is-cejilla-cell {
+  background: rgba(255, 152, 0, 0.24);
+  border-color: rgba(255, 152, 0, 0.65);
+}
+
+.editor-fret-cell:not(.has-dot):hover::after {
+  content: '+';
+  position: relative;
+  z-index: 1;
+  color: #ffb74d;
+  font-size: 0.95rem;
+  font-weight: 700;
+  pointer-events: none;
 }
 
 .editor-fret-dot {

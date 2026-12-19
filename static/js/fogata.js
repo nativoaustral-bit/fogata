@@ -1112,6 +1112,9 @@
     var btnTrasteMas = document.getElementById('editor-traste-mas');
     var lblTrasteValor = document.getElementById('editor-traste-valor');
     var btnLimpiar = document.getElementById('editor-btn-limpiar');
+    var cejillaPillsWrap = document.getElementById('editor-cejilla-pills');
+    var cejillaTrasteWrap = document.getElementById('editor-cejilla-traste-wrap');
+    var cejillaTrastesEl = document.getElementById('editor-cejilla-trastes');
     var dedosPillsWrap = document.getElementById('editor-dedos-pills');
     var gridEl = document.getElementById('editor-fretboard-grid');
     var previewEl = document.getElementById('editor-figura-preview');
@@ -1164,17 +1167,28 @@
       { mod: '9', ints: [0, 2, 4, 10], peso: 85 },
       { mod: '7b9', ints: [0, 1, 4, 7, 10], peso: 85 },
       { mod: '7b9', ints: [0, 1, 4, 10], peso: 84 },
+      { mod: '7#9', ints: [0, 3, 4, 7, 10], peso: 84 },
+      { mod: '7#9', ints: [0, 3, 4, 10], peso: 83 },
+      { mod: '7#5', ints: [0, 4, 8, 10], peso: 84 },
+      { mod: '7b5', ints: [0, 4, 6, 10], peso: 84 },
       { mod: '7sus4', ints: [0, 5, 7, 10], peso: 85 },
+      { mod: '7sus2', ints: [0, 2, 7, 10], peso: 83 },
       { mod: '6', ints: [0, 4, 7, 9], peso: 84 },
       { mod: 'm6', ints: [0, 3, 7, 9], peso: 84 },
       { mod: 'm9', ints: [0, 2, 3, 7, 10], peso: 84 },
       { mod: 'm9', ints: [0, 2, 3, 10], peso: 83 },
+      { mod: 'm11', ints: [0, 3, 5, 7, 10], peso: 83 },
+      { mod: 'm11', ints: [0, 3, 5, 10], peso: 82 },
       { mod: 'maj9', ints: [0, 2, 4, 7, 11], peso: 84 },
       { mod: 'maj9', ints: [0, 2, 4, 11], peso: 83 },
+      { mod: '13', ints: [0, 4, 7, 9, 10], peso: 83 },
+      { mod: '13', ints: [0, 4, 9, 10], peso: 82 },
       { mod: '7', ints: [0, 4, 10], peso: 83 },
       { mod: 'maj7', ints: [0, 4, 11], peso: 82 },
       { mod: 'm7', ints: [0, 3, 10], peso: 82 },
       { mod: 'madd9', ints: [0, 2, 3, 7], peso: 82 },
+      { mod: 'm4', ints: [0, 3, 5, 7], peso: 81 },
+      { mod: 'add4', ints: [0, 4, 5, 7], peso: 81 },
       { mod: 'dim', ints: [0, 3, 6], peso: 80 },
       { mod: 'm(maj7)', ints: [0, 3, 7, 11], peso: 79 },
       { mod: '6/9', ints: [0, 2, 4, 7, 9], peso: 78 },
@@ -1444,7 +1458,7 @@
       }
     });
 
-    function generarSvgPreviewLocal(nombre, trastes, baseFret, notacion) {
+    function generarSvgPreviewLocal(nombre, trastes, baseFret, notacion, cejilla) {
       var vbW = 160;
       var vbH = 200;
       var topY = 52;
@@ -1525,6 +1539,25 @@
           '<line x1="' + cx + '" y1="' + topY + '" x2="' + cx + '" y2="' + bottomY +
           '" stroke="#555555" stroke-width="' + sw + '" />'
         );
+      }
+
+      // Cejilla (Barre) en vista previa
+      if (cejilla && cejilla.length === 3) {
+        var cTraste = cejilla[0];
+        var cDesde = cejilla[1];
+        var cHasta = cejilla[2];
+        var relCej = cTraste - baseFret + 1;
+        if (relCej >= 1 && relCej <= numFrets) {
+          var barreY = topY + ((relCej - 1) * fretHeight) + (fretHeight / 2);
+          var bx1 = marginX + ((6 - cDesde) * stringSpacing);
+          var bx2 = marginX + ((6 - cHasta) * stringSpacing);
+          var xMin = Math.min(bx1, bx2) - 4;
+          var barreW = Math.abs(bx2 - bx1) + 8;
+          partes.push(
+            '<rect x="' + xMin + '" y="' + (barreY - 5.5) + '" width="' + barreW + '" height="11" ' +
+            'rx="5.5" ry="5.5" fill="#ff9800" opacity="0.9" />'
+          );
+        }
       }
 
       for (i = 0; i < 6; i++) {
@@ -1638,7 +1671,19 @@
         for (s = 0; s < 6; s++) {
           var cellBtn = document.createElement('button');
           cellBtn.type = 'button';
-          cellBtn.className = 'editor-fret-cell';
+          var clasesCelda = 'editor-fret-cell';
+          if (editorEstado.cejilla && editorEstado.cejilla.length === 3) {
+            var cejF = editorEstado.cejilla[0];
+            var cejDesdeIdx = 6 - editorEstado.cejilla[1];
+            var cejHastaIdx = 6 - editorEstado.cejilla[2];
+            if (fretNum === cejF && s >= cejDesdeIdx && s <= cejHastaIdx) {
+              clasesCelda += ' is-cejilla-cell';
+            }
+          }
+          if (editorEstado.trastes[s] === fretNum) {
+            clasesCelda += ' has-dot';
+          }
+          cellBtn.className = clasesCelda;
           cellBtn.setAttribute('data-string-idx', String(s));
           cellBtn.setAttribute('data-fret-num', String(fretNum));
           cellBtn.setAttribute('data-action', 'toggle-fret');
@@ -1657,8 +1702,84 @@
         }
       }
 
-      // Actualizar sugerencias armónicas y vista previa inmediata
+      // Actualizar controles de cejilla, sugerencias armónicas y vista previa
+      renderizarControlesCejilla();
       actualizarSugerenciasYPreview();
+    }
+
+    function renderizarControlesCejilla() {
+      var desdeActivo = (editorEstado.cejilla && editorEstado.cejilla.length === 3)
+        ? editorEstado.cejilla[1]
+        : 0;
+      if (cejillaPillsWrap) {
+        var btns = cejillaPillsWrap.querySelectorAll('[data-cejilla]');
+        for (var i = 0; i < btns.length; i++) {
+          var v = parseInt(btns[i].getAttribute('data-cejilla'), 10);
+          if (v === desdeActivo) {
+            btns[i].classList.add('active');
+          } else {
+            btns[i].classList.remove('active');
+          }
+        }
+      }
+      if (cejillaTrasteWrap && cejillaTrastesEl) {
+        if (desdeActivo > 0 && editorEstado.cejilla) {
+          cejillaTrasteWrap.style.display = 'inline-flex';
+          cejillaTrastesEl.innerHTML = '';
+          for (var r = 0; r < 4; r++) {
+            var fn = editorEstado.baseFret + r;
+            var fb = document.createElement('button');
+            fb.type = 'button';
+            fb.className = 'editor-dedo-pill' + (editorEstado.cejilla[0] === fn ? ' active' : '');
+            fb.setAttribute('data-cejilla-fret', String(fn));
+            fb.textContent = String(fn);
+            cejillaTrastesEl.appendChild(fb);
+          }
+        } else {
+          cejillaTrasteWrap.style.display = 'none';
+        }
+      }
+    }
+
+    function obtenerTrasteBaseCuerdaCejilla(sIdx) {
+      if (editorEstado.cejilla && editorEstado.cejilla.length === 3) {
+        var cF = editorEstado.cejilla[0];
+        var cDesdeIdx = 6 - editorEstado.cejilla[1];
+        var cHastaIdx = 6 - editorEstado.cejilla[2];
+        if (sIdx >= cDesdeIdx && sIdx <= cHastaIdx) {
+          return cF;
+        }
+      }
+      return -1;
+    }
+
+    function aplicarCejilla(desdeCuerda, trasteCejilla) {
+      if (desdeCuerda <= 0) {
+        editorEstado.cejilla = null;
+        renderizarEditorGrid();
+        return;
+      }
+      var prevF = (editorEstado.cejilla && editorEstado.cejilla.length === 3)
+        ? editorEstado.cejilla[0]
+        : null;
+      var f = (trasteCejilla !== null && trasteCejilla !== undefined)
+        ? trasteCejilla
+        : editorEstado.baseFret;
+      if (f < editorEstado.baseFret) {
+        f = editorEstado.baseFret;
+      } else if (f > editorEstado.baseFret + 3) {
+        f = editorEstado.baseFret + 3;
+      }
+      editorEstado.cejilla = [f, desdeCuerda, 1];
+
+      var desdeIdx = 6 - desdeCuerda;
+      for (var s = desdeIdx; s <= 5; s++) {
+        if (editorEstado.trastes[s] <= 0 || editorEstado.trastes[s] < f || (prevF !== null && editorEstado.trastes[s] === prevF)) {
+          editorEstado.trastes[s] = f;
+        }
+      }
+      ocultarMensajesEditor();
+      renderizarEditorGrid();
     }
 
     function obtenerNombrePreviewEditor() {
@@ -1705,7 +1826,8 @@
           obtenerNombrePreviewEditor(),
           editorEstado.trastes,
           editorEstado.baseFret,
-          notac
+          notac,
+          editorEstado.cejilla
         );
       }
     }
@@ -1725,7 +1847,7 @@
       editorEstado.trastes = dig.trastes ? dig.trastes.slice(0, 6) : [-1, -1, -1, -1, -1, -1];
       editorEstado.dedos = (dig.dedos && dig.dedos.length === 6) ? dig.dedos.slice(0, 6) : [0, 0, 0, 0, 0, 0];
       editorEstado.baseFret = dig.base_fret && dig.base_fret >= 1 ? parseInt(dig.base_fret, 10) : 1;
-      editorEstado.cejilla = null;
+      editorEstado.cejilla = (dig.cejilla && dig.cejilla.length === 3) ? dig.cejilla.slice(0, 3) : null;
       editorEstado.renombrarActivo = false;
       editorEstado.nuevoNombre = '';
 
@@ -1852,7 +1974,8 @@
         }
         if (destS !== origen.sIdx || destF !== origen.fNum) {
           if (destS !== origen.sIdx) {
-            editorEstado.trastes[origen.sIdx] = -1;
+            var cejOrigen = obtenerTrasteBaseCuerdaCejilla(origen.sIdx);
+            editorEstado.trastes[origen.sIdx] = (cejOrigen > 0 && origen.fNum > cejOrigen) ? cejOrigen : -1;
             editorEstado.dedos[origen.sIdx] = 0;
           }
           editorEstado.trastes[destS] = destF;
@@ -1945,7 +2068,8 @@
             return;
           }
           if (editorEstado.trastes[sIdx] === fNum) {
-            editorEstado.trastes[sIdx] = -1;
+            var cejFallback = obtenerTrasteBaseCuerdaCejilla(sIdx);
+            editorEstado.trastes[sIdx] = (cejFallback > 0 && fNum > cejFallback) ? cejFallback : -1;
             editorEstado.dedos[sIdx] = 0;
           } else {
             editorEstado.trastes[sIdx] = fNum;
@@ -1973,6 +2097,15 @@
           editorEstado.trastes[i] = desplazado;
         }
       }
+      if (editorEstado.cejilla && editorEstado.cejilla.length === 3) {
+        var cejDesp = editorEstado.cejilla[0] + diff;
+        if (cejDesp < nuevoBase) {
+          cejDesp = nuevoBase;
+        } else if (cejDesp > nuevoBase + 3) {
+          cejDesp = nuevoBase + 3;
+        }
+        editorEstado.cejilla = [cejDesp, editorEstado.cejilla[1], editorEstado.cejilla[2]];
+      }
       editorEstado.baseFret = nuevoBase;
       ocultarMensajesEditor();
       renderizarEditorGrid();
@@ -1995,8 +2128,40 @@
         editorEstado.trastes = [-1, -1, -1, -1, -1, -1];
         editorEstado.dedos = [0, 0, 0, 0, 0, 0];
         editorEstado.baseFret = 1;
+        editorEstado.cejilla = null;
         ocultarMensajesEditor();
         renderizarEditorGrid();
+      });
+    }
+
+    if (cejillaPillsWrap) {
+      cejillaPillsWrap.addEventListener('click', function (e) {
+        var btn = e.target;
+        if (!btn || !btn.getAttribute('data-cejilla')) {
+          return;
+        }
+        var desde = parseInt(btn.getAttribute('data-cejilla'), 10);
+        if (isNaN(desde)) {
+          return;
+        }
+        var trasteActualCej = (editorEstado.cejilla && editorEstado.cejilla.length === 3)
+          ? editorEstado.cejilla[0]
+          : editorEstado.baseFret;
+        aplicarCejilla(desde, trasteActualCej);
+      });
+    }
+
+    if (cejillaTrastesEl) {
+      cejillaTrastesEl.addEventListener('click', function (e) {
+        var btn = e.target;
+        if (!btn || !btn.getAttribute('data-cejilla-fret')) {
+          return;
+        }
+        var fSel = parseInt(btn.getAttribute('data-cejilla-fret'), 10);
+        if (isNaN(fSel) || !editorEstado.cejilla) {
+          return;
+        }
+        aplicarCejilla(editorEstado.cejilla[1], fSel);
       });
     }
 
@@ -2091,7 +2256,8 @@
             obtenerNombrePreviewEditor(),
             editorEstado.trastes,
             editorEstado.baseFret,
-            obtenerNotacionActivaEditor()
+            obtenerNotacionActivaEditor(),
+            editorEstado.cejilla
           );
         }
       });
@@ -2206,6 +2372,7 @@
         base_fret: editorEstado.baseFret,
         trastes: editorEstado.trastes,
         dedos: editorEstado.dedos,
+        cejilla: editorEstado.cejilla,
         nuevo_nombre_acorde: nuevoNombreEnviar
       };
 

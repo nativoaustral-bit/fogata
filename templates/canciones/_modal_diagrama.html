@@ -67,10 +67,27 @@
           </button>
         </div>
 
+        <!-- Control de cejilla (barre) -->
+        <div class="editor-cejilla-row" role="group" aria-label="Cejilla del acorde">
+          <span class="editor-control-label">Cejilla:</span>
+          <div class="editor-cejilla-pills" id="editor-cejilla-pills">
+            <button type="button" class="editor-dedo-pill active" data-cejilla="0" title="Sin cejilla">No</button>
+            <button type="button" class="editor-dedo-pill" data-cejilla="6" title="Cejilla completa de 6ª a 1ª cuerda">6ª–1ª</button>
+            <button type="button" class="editor-dedo-pill" data-cejilla="5" title="Cejilla desde 5ª a 1ª cuerda">5ª–1ª</button>
+            <button type="button" class="editor-dedo-pill" data-cejilla="4" title="Cejilla parcial de 4ª a 1ª cuerda">4ª–1ª</button>
+            <button type="button" class="editor-dedo-pill" data-cejilla="3" title="Media cejilla de 3ª a 1ª cuerda">3ª–1ª</button>
+            <button type="button" class="editor-dedo-pill" data-cejilla="2" title="Mini cejilla de 2ª a 1ª cuerda">2ª–1ª</button>
+          </div>
+          <div id="editor-cejilla-traste-wrap" class="editor-cejilla-traste-wrap" style="display: none;">
+            <span class="editor-control-label">Traste:</span>
+            <div id="editor-cejilla-trastes" class="editor-cejilla-pills"></div>
+          </div>
+        </div>
+
         <!-- Área principal: diapasón táctil de 6 cuerdas + vista previa SVG en vivo -->
         <div class="editor-workspace">
           <div class="editor-fretboard-wrap">
-            <p class="editor-hint">Toca o arrastra los puntos en el mástil. Toca <strong>0 / X</strong> arriba para cuerdas al aire o silenciadas.</p>
+            <p class="editor-hint">Toca cualquier traste vacío para agregar notas (hasta 6 cuerdas), arrastra un punto para moverlo o tócalo para quitarlo. Toca <strong>0 / X</strong> arriba para al aire o silenciar.</p>
             <div id="editor-fretboard-grid" class="editor-fretboard-grid" role="grid" aria-label="Diapasón interactivo de 6 cuerdas"></div>
           </div>
 
