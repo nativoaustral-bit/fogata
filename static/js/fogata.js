@@ -1445,15 +1445,19 @@
     });
 
     document.addEventListener('keydown', function (e) {
-      if ((e.key === 'Escape' || e.keyCode === 27) && modal.style.display === 'flex') {
-        if (modalEditor && modalEditor.style.display === 'block') {
-          // Cancelar edición sin perder versión anterior
-          activarModoVista();
-          if (estadoActual && estadoActual.data) {
-            mostrarDiagramaEnModal(estadoActual.data, estadoActual.contexto, false);
+      if (e.key === 'Escape' || e.keyCode === 27) {
+        if (modal.style.display === 'flex') {
+          if (modalEditor && modalEditor.style.display === 'block') {
+            // Cancelar edición sin perder versión anterior
+            activarModoVista();
+            if (estadoActual && estadoActual.data) {
+              mostrarDiagramaEnModal(estadoActual.data, estadoActual.contexto, false);
+            }
+          } else {
+            cerrarModal();
           }
-        } else {
-          cerrarModal();
+        } else if (typeof ocultarHoverPopover === 'function') {
+          ocultarHoverPopover();
         }
       }
     });
@@ -2569,7 +2573,7 @@
       modal.style.display = 'flex';
     }
 
-    function solicitarDiagrama(effRoot, mod, effBass, notacion, cancionId, semitonos, shareToken, abrirDirectoEditor) {
+    function obtenerDatosDiagrama(effRoot, mod, effBass, notacion, cancionId, semitonos, shareToken, onSuccess) {
       var bassKey = (effBass !== null && effBass !== undefined) ? effBass.toString() : '';
       var semiVal = (semitonos !== null && semitonos !== undefined && !isNaN(semitonos)) ? parseInt(semitonos, 10) : 0;
       var tokVal = shareToken || '';
@@ -2583,15 +2587,12 @@
       };
 
       if (cancionId && songDiagramCache[songKey]) {
-        mostrarDiagramaEnModal(songDiagramCache[songKey], contexto, false);
-        if (abrirDirectoEditor && songDiagramCache[songKey].puede_editar) {
-          abrirEditorFigura();
-        }
+        onSuccess(songDiagramCache[songKey], contexto);
         return;
       }
 
       if (!cancionId && diagramCache[globalKey]) {
-        mostrarDiagramaEnModal(diagramCache[globalKey], contexto, false);
+        onSuccess(diagramCache[globalKey], contexto);
         return;
       }
 
@@ -2626,10 +2627,7 @@
                 } else {
                   diagramCache[globalKey] = resp;
                 }
-                mostrarDiagramaEnModal(resp, contexto, false);
-                if (abrirDirectoEditor && resp.puede_editar) {
-                  abrirEditorFigura();
-                }
+                onSuccess(resp, contexto);
               }
             } catch (err) {
               // Silencioso ante JSON inválido
@@ -2646,7 +2644,7 @@
               es_transpuesto: semiVal !== 0,
               puede_editar: false
             };
-            mostrarDiagramaEnModal(offlineResp, contexto, false);
+            onSuccess(offlineResp, contexto);
           }
         }
       };
@@ -2654,7 +2652,256 @@
       xhr.send();
     }
 
-    function manejarSeleccionAcordeDesdeContenedor(contenedorEl, el, e) {
+    function solicitarDiagrama(effRoot, mod, effBass, notacion, cancionId, semitonos, shareToken, abrirDirectoEditor) {
+      ocultarHoverPopover();
+      obtenerDatosDiagrama(effRoot, mod, effBass, notacion, cancionId, semitonos, shareToken, function (resp, contexto) {
+        mostrarDiagramaEnModal(resp, contexto, false);
+        if (abrirDirectoEditor && resp.puede_editar) {
+          abrirEditorFigura();
+        }
+      });
+    }
+
+    // -----------------------------------------------------------------------
+    // Vista Rápida Flotante al Pasar el Mouse sobre un Acorde (Solo Escritorio)
+    // -----------------------------------------------------------------------
+    var hoverPopover = document.getElementById('acorde-hover-popover');
+    var hoverBadgeEl = document.getElementById('acorde-hover-badge');
+    var hoverSvgEl = document.getElementById('acorde-hover-svg');
+    var hoverMsgEl = document.getElementById('acorde-hover-msg');
+    var hoverHintEl = document.getElementById('acorde-hover-hint');
+    var hoverShowTimer = null;
+    var hoverHideTimer = null;
+    var hoverVisible = false;
+    var hoverAnchorEl = null;
+    var hoverUltimoParams = null;
+    var hoverRequestId = 0;
+    var hoverEsEscritorio = !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches);
+    var hoverSoportaPopoverApi = !!(hoverPopover && typeof hoverPopover.showPopover === 'function' && typeof hoverPopover.hidePopover === 'function');
+
+    function ocultarHoverPopover() {
+      if (hoverShowTimer) {
+        clearTimeout(hoverShowTimer);
+        hoverShowTimer = null;
+      }
+      if (hoverHideTimer) {
+        clearTimeout(hoverHideTimer);
+        hoverHideTimer = null;
+      }
+      hoverRequestId += 1;
+      hoverAnchorEl = null;
+      hoverUltimoParams = null;
+      hoverVisible = false;
+      if (!hoverPopover) {
+        return;
+      }
+      hoverPopover.classList.remove('is-visible');
+      hoverPopover.setAttribute('aria-hidden', 'true');
+      if (hoverSoportaPopoverApi) {
+        try {
+          hoverPopover.hidePopover();
+        } catch (err) {
+          // Ya estaba cerrado
+        }
+      }
+    }
+
+    function posicionarHoverPopover(anchorEl) {
+      if (!hoverPopover || !anchorEl || !document.body.contains(anchorEl)) {
+        return;
+      }
+      var rect = anchorEl.getBoundingClientRect();
+      var popW = hoverPopover.offsetWidth || 156;
+      var popH = hoverPopover.offsetHeight || 204;
+      var vwW = window.innerWidth || document.documentElement.clientWidth || 1024;
+      var vwH = window.innerHeight || document.documentElement.clientHeight || 768;
+      var margen = 10;
+
+      // Preferir arriba del acorde; si no cabe, mostrar debajo
+      var top = rect.top - popH - 8;
+      if (top < margen) {
+        top = rect.bottom + 8;
+      }
+      if (top + popH > vwH - margen) {
+        top = Math.max(margen, vwH - popH - margen);
+      }
+
+      var left = rect.left + (rect.width / 2) - (popW / 2);
+      if (left < margen) {
+        left = margen;
+      } else if (left + popW > vwW - margen) {
+        left = Math.max(margen, vwW - popW - margen);
+      }
+
+      hoverPopover.style.left = Math.round(left) + 'px';
+      hoverPopover.style.top = Math.round(top) + 'px';
+    }
+
+    function mostrarHoverConDatos(data, anchorEl) {
+      if (!hoverPopover || modal.style.display === 'flex' || !anchorEl || !document.body.contains(anchorEl)) {
+        ocultarHoverPopover();
+        return;
+      }
+
+      if (hoverBadgeEl) {
+        hoverBadgeEl.style.display = data.es_personalizada ? 'inline-block' : 'none';
+      }
+
+      if (data.disponible && data.svg) {
+        if (hoverSvgEl) {
+          hoverSvgEl.innerHTML = data.svg;
+          hoverSvgEl.style.display = 'flex';
+        }
+        if (hoverMsgEl) {
+          hoverMsgEl.style.display = 'none';
+        }
+      } else {
+        if (hoverSvgEl) {
+          hoverSvgEl.innerHTML = '';
+          hoverSvgEl.style.display = 'none';
+        }
+        if (hoverMsgEl) {
+          hoverMsgEl.textContent = data.nombre
+            ? (data.nombre + ': sin figura aún')
+            : 'Sin figura disponible';
+          hoverMsgEl.style.display = 'block';
+        }
+      }
+
+      if (hoverHintEl) {
+        if (data.puede_editar) {
+          hoverHintEl.textContent = data.disponible
+            ? 'Clic para ampliar o editar'
+            : 'Clic para crear figura';
+        } else {
+          hoverHintEl.textContent = 'Clic para ampliar';
+        }
+      }
+
+      hoverPopover.classList.add('is-visible');
+      hoverPopover.setAttribute('aria-hidden', 'false');
+      if (hoverSoportaPopoverApi) {
+        try {
+          hoverPopover.showPopover();
+        } catch (err) {
+          // Ya estaba abierto en top-layer
+        }
+      }
+      hoverVisible = true;
+      posicionarHoverPopover(anchorEl);
+    }
+
+    function programarHoverMostrar(params) {
+      if (!hoverPopover || !hoverEsEscritorio || !params || !params.anchorEl) {
+        return;
+      }
+      if (modal.style.display === 'flex') {
+        return;
+      }
+      if (hoverHideTimer) {
+        clearTimeout(hoverHideTimer);
+        hoverHideTimer = null;
+      }
+      if (hoverAnchorEl === params.anchorEl && hoverVisible) {
+        return;
+      }
+      if (hoverShowTimer) {
+        clearTimeout(hoverShowTimer);
+        hoverShowTimer = null;
+      }
+
+      hoverAnchorEl = params.anchorEl;
+      hoverUltimoParams = params;
+      var delayMs = hoverVisible ? 0 : 180;
+
+      function ejecutarCarga() {
+        hoverShowTimer = null;
+        if (modal.style.display === 'flex' || hoverAnchorEl !== params.anchorEl) {
+          return;
+        }
+        var reqId = ++hoverRequestId;
+        obtenerDatosDiagrama(
+          params.effRoot,
+          params.mod,
+          params.effBass,
+          params.notacion,
+          params.cancionId,
+          params.semitonos,
+          params.shareToken,
+          function (resp) {
+            if (reqId !== hoverRequestId || hoverAnchorEl !== params.anchorEl) {
+              return;
+            }
+            mostrarHoverConDatos(resp, params.anchorEl);
+          }
+        );
+      }
+
+      if (delayMs === 0) {
+        ejecutarCarga();
+      } else {
+        hoverShowTimer = setTimeout(ejecutarCarga, delayMs);
+      }
+    }
+
+    function programarHoverOcultar() {
+      if (hoverShowTimer) {
+        clearTimeout(hoverShowTimer);
+        hoverShowTimer = null;
+      }
+      if (hoverHideTimer) {
+        clearTimeout(hoverHideTimer);
+      }
+      hoverHideTimer = setTimeout(ocultarHoverPopover, 140);
+    }
+
+    if (hoverPopover && hoverEsEscritorio) {
+      hoverPopover.addEventListener('mouseenter', function () {
+        if (hoverHideTimer) {
+          clearTimeout(hoverHideTimer);
+          hoverHideTimer = null;
+        }
+      });
+
+      hoverPopover.addEventListener('mouseleave', function () {
+        programarHoverOcultar();
+      });
+
+      hoverPopover.addEventListener('click', function (e) {
+        if (!hoverUltimoParams) {
+          return;
+        }
+        e.preventDefault();
+        var p = hoverUltimoParams;
+        if (autoScrollCtrl && typeof autoScrollCtrl.pausarAutoScroll === 'function') {
+          autoScrollCtrl.pausarAutoScroll();
+        }
+        solicitarDiagrama(
+          p.effRoot,
+          p.mod,
+          p.effBass,
+          p.notacion,
+          p.cancionId,
+          p.semitonos,
+          p.shareToken,
+          !!p.directEdit
+        );
+      });
+
+      window.addEventListener('scroll', function () {
+        if (hoverVisible || hoverShowTimer) {
+          ocultarHoverPopover();
+        }
+      }, true);
+
+      window.addEventListener('resize', function () {
+        if (hoverVisible) {
+          ocultarHoverPopover();
+        }
+      });
+    }
+
+    function extraerParametrosAcordeContenedor(contenedorEl, el) {
       var acordeSpan = null;
       if (el && el.className && typeof el.className === 'string' && el.className.indexOf('acorde') !== -1) {
         acordeSpan = el;
@@ -2665,27 +2912,17 @@
       }
 
       if (!acordeSpan) {
-        return;
-      }
-
-      // Criterio 8.1: Pausar auto-scroll si estaba activo
-      if (autoScrollCtrl && typeof autoScrollCtrl.pausarAutoScroll === 'function') {
-        autoScrollCtrl.pausarAutoScroll();
-      }
-
-      // Criterio 8.2: Conservar window.pageYOffset (evitar salto nativo de link)
-      if (e && e.preventDefault) {
-        e.preventDefault();
+        return null;
       }
 
       var rootAttr = acordeSpan.getAttribute('data-root');
       if (rootAttr === null || rootAttr === '') {
-        return;
+        return null;
       }
 
       var rootOrig = parseInt(rootAttr, 10);
       if (isNaN(rootOrig)) {
-        return;
+        return null;
       }
 
       var mod = acordeSpan.getAttribute('data-mod') || '';
@@ -2714,7 +2951,72 @@
       var effRoot = ((rootOrig + semitonos) % 12 + 12) % 12;
       var effBass = (bassOrig !== null) ? (((bassOrig + semitonos) % 12 + 12) % 12) : null;
 
-      solicitarDiagrama(effRoot, mod, effBass, notacion, cancionId, semitonos, shareToken, false);
+      var anchorEl = (acordeSpan.parentElement && acordeSpan.parentElement.className && typeof acordeSpan.parentElement.className === 'string' && acordeSpan.parentElement.className.indexOf('acorde-link') !== -1)
+        ? acordeSpan.parentElement
+        : acordeSpan;
+
+      return {
+        anchorEl: anchorEl,
+        effRoot: effRoot,
+        mod: mod,
+        effBass: effBass,
+        notacion: notacion,
+        cancionId: cancionId,
+        semitonos: semitonos,
+        shareToken: shareToken
+      };
+    }
+
+    function manejarSeleccionAcordeDesdeContenedor(contenedorEl, el, e) {
+      var params = extraerParametrosAcordeContenedor(contenedorEl, el);
+      if (!params) {
+        return;
+      }
+
+      // Criterio 8.1: Pausar auto-scroll si estaba activo
+      if (autoScrollCtrl && typeof autoScrollCtrl.pausarAutoScroll === 'function') {
+        autoScrollCtrl.pausarAutoScroll();
+      }
+
+      // Criterio 8.2: Conservar window.pageYOffset (evitar salto nativo de link)
+      if (e && e.preventDefault) {
+        e.preventDefault();
+      }
+
+      solicitarDiagrama(
+        params.effRoot,
+        params.mod,
+        params.effBass,
+        params.notacion,
+        params.cancionId,
+        params.semitonos,
+        params.shareToken,
+        false
+      );
+    }
+
+    function vincularHoverEnContenedor(contenedorEl) {
+      if (!contenedorEl || !hoverPopover || !hoverEsEscritorio) {
+        return;
+      }
+      contenedorEl.addEventListener('mouseover', function (e) {
+        var params = extraerParametrosAcordeContenedor(contenedorEl, e.target);
+        if (params) {
+          programarHoverMostrar(params);
+        }
+      });
+
+      contenedorEl.addEventListener('mouseout', function (e) {
+        var params = extraerParametrosAcordeContenedor(contenedorEl, e.target);
+        if (!params) {
+          return;
+        }
+        var rel = e.relatedTarget;
+        if (rel && (params.anchorEl.contains(rel) || (hoverPopover && hoverPopover.contains(rel)))) {
+          return;
+        }
+        programarHoverOcultar();
+      });
     }
 
     if (letraEl) {
@@ -2727,6 +3029,8 @@
           manejarSeleccionAcordeDesdeContenedor(letraEl, e.target, e);
         }
       });
+
+      vincularHoverEnContenedor(letraEl);
     }
 
     if (previewLetraEl) {
@@ -2739,21 +3043,25 @@
           manejarSeleccionAcordeDesdeContenedor(previewLetraEl, e.target, e);
         }
       });
+
+      vincularHoverEnContenedor(previewLetraEl);
     }
 
-    // Delegación para chips de acordes en detalle, edición y sesiones compartidas
-    document.addEventListener('click', function (e) {
-      var target = e.target;
+    function encontrarChipTrigger(el) {
+      var target = el;
       while (target && target !== document && (!target.getAttribute || target.getAttribute('data-acorde-trigger') !== '1')) {
         target = target.parentElement;
       }
-      if (!target || target === document) {
-        return;
+      return (target && target !== document) ? target : null;
+    }
+
+    function extraerParametrosDesdeChip(target) {
+      if (!target) {
+        return null;
       }
-      e.preventDefault();
       var r = parseInt(target.getAttribute('data-root'), 10);
       if (isNaN(r)) {
-        return;
+        return null;
       }
       var m = target.getAttribute('data-mod') || '';
       var bAttr = target.getAttribute('data-bass');
@@ -2761,12 +3069,65 @@
       if (isNaN(bVal)) {
         bVal = null;
       }
-      var notac = target.getAttribute('data-notacion') || 'american';
-      var cid = target.getAttribute('data-cancion-id') || '';
-      var tok = target.getAttribute('data-share-token') || '';
-      var directEdit = target.getAttribute('data-direct-edit') === '1';
+      return {
+        anchorEl: target,
+        effRoot: r,
+        mod: m,
+        effBass: bVal,
+        notacion: target.getAttribute('data-notacion') || 'american',
+        cancionId: target.getAttribute('data-cancion-id') || '',
+        semitonos: 0,
+        shareToken: target.getAttribute('data-share-token') || '',
+        directEdit: target.getAttribute('data-direct-edit') === '1'
+      };
+    }
 
-      solicitarDiagrama(r, m, bVal, notac, cid, 0, tok, directEdit);
+    if (hoverPopover && hoverEsEscritorio) {
+      document.addEventListener('mouseover', function (e) {
+        var chip = encontrarChipTrigger(e.target);
+        if (!chip) {
+          return;
+        }
+        var params = extraerParametrosDesdeChip(chip);
+        if (params) {
+          programarHoverMostrar(params);
+        }
+      });
+
+      document.addEventListener('mouseout', function (e) {
+        var chip = encontrarChipTrigger(e.target);
+        if (!chip) {
+          return;
+        }
+        var rel = e.relatedTarget;
+        if (rel && (chip.contains(rel) || (hoverPopover && hoverPopover.contains(rel)))) {
+          return;
+        }
+        programarHoverOcultar();
+      });
+    }
+
+    // Delegación para chips de acordes en detalle, edición y sesiones compartidas
+    document.addEventListener('click', function (e) {
+      var target = encontrarChipTrigger(e.target);
+      if (!target) {
+        return;
+      }
+      e.preventDefault();
+      var params = extraerParametrosDesdeChip(target);
+      if (!params) {
+        return;
+      }
+      solicitarDiagrama(
+        params.effRoot,
+        params.mod,
+        params.effBass,
+        params.notacion,
+        params.cancionId,
+        0,
+        params.shareToken,
+        params.directEdit
+      );
     });
   }
 

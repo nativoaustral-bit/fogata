@@ -8,7 +8,7 @@ Fogata es una plataforma web y atril digital interactivo diseñado para músicos
 
 [![Django](https://img.shields.io/badge/Django-5.2%20LTS-092E20?style=flat-square&logo=django)](https://www.djangoproject.com/)
 [![Python](https://img.shields.io/badge/Python-3.12+-3776AB?style=flat-square&logo=python)](https://www.python.org/)
-[![Tests](https://img.shields.io/badge/Tests-250%20passed%20(100%25)-brightgreen?style=flat-square)](#-validación-rápida)
+[![Tests](https://img.shields.io/badge/Tests-253%20passed%20(100%25)-brightgreen?style=flat-square)](#-validación-rápida)
 [![Producción](https://img.shields.io/badge/Producción-fogata.humm.cl-success?style=flat-square)](https://fogata.humm.cl)
 
 ---
@@ -39,7 +39,7 @@ Funcionalidades operativas y verificadas en la suite de pruebas y en producción
   * Autenticación por correo electrónico normalizado (insensible a mayúsculas/minúsculas).
   * Recuperación segura de contraseña mediante flujo ciego (*blind-flow*) vía SMTP SSL en puerto 465.
 * **Gestión de Canciones:**
-  * Ingestión de letras con acordes en formato de corchetes (`[G]Texto`) o acordes sobre la letra con monoespaciado exacto.
+  * Ingestión de letras con acordes en formato de corchetes (`[G]Texto`) o acordes sobre la letra con monoespaciado exacto, incluyendo acordes complejos y de trova/jazz (`Bdim7`, `E7/9b`, `Fa7+`, `C7/9`, `Lam4`, `Lam5`, `Lm`, slash chords).
   * Sanitización automática y no destructiva de caracteres invisibles Unicode (`\u200b`, `\ufeff`, etc.) y normalización de espacios tipográficos al guardar y renderizar.
   * Edición rápida de acordes individuales o reemplazo global preservando columnas contiguas.
 * **Fogatas (Setlists en Vivo):**
@@ -65,9 +65,9 @@ Funcionalidades operativas y verificadas en la suite de pruebas y en producción
   * Tamaños legibles para atril (**14 pt**, **16 pt** predeterminado y **18 pt**, sin reducir nunca bajo 14 pt), distribución **Automática / 1 columna / 2 columnas** con estimación orientativa en 1–2 páginas y pares indivisibles acordes + letra.
   * Bloque opcional de figuras de acordes SVG en tema de impresión respetando prioridad personalizada por canción, transposición temporal y notación `C ↔ Do`.
 * **Diagramas de Acordes SVG y Editor de Figuras por Canción:**
-  * Generador procedural nativo en Python de diagramas vectoriales SVG para guitarra en afinación estándar EADGBE (cero librerías pesadas o CDNs).
-  * Panel interactivo para inspeccionar la digitación de cualquier acorde pulsándolo en la ficha, en el editor de acordes, en el atril o en sesiones compartidas (solo lectura para invitados).
-  * **Editor visual por canción (`FiguraAcordeCancion`):** Permite al propietario crear figuras inexistentes o personalizar cualquier acorde exclusivamente para esa canción (6 cuerdas, cuerda abierta `0`, silenciada `X`, traste inicial superior y dedos opcionales `1–4`), con identificación armónica en vivo del acorde marcado, opción de renombrarlo en la canción, vista previa SVG inmediata y restauración a la figura general de Fogata sin modificar el catálogo global ni otras canciones. Disponible en Fogata Gratis y Pro.
+  * Generador procedural nativo en Python de diagramas vectoriales SVG para guitarra en afinación estándar EADGBE (cero librerías pesadas o CDNs), mostrando el **nombre de la nota que suena** en cada posición (`C, E, G` o `Do, Mi, Sol`) sincronizado con la notación `C ↔ Do`.
+  * Panel interactivo y **vista rápida flotante en escritorio** al pasar el mouse sobre cualquier acorde (en la letra, chips de ficha, Modo Tocar y sesiones compartidas) sin interrumpir la lectura; un clic abre el modal completo o editor.
+  * **Editor visual por canción (`FiguraAcordeCancion`):** Permite al propietario crear figuras inexistentes o personalizar cualquier acorde exclusivamente para esa canción (hasta 6 cuerdas pisadas, cuerda abierta `0`, silenciada `X`, traste inicial superior y **cejillas completas o parciales** `6ª–1ª`, `5ª–1ª`, `4ª–1ª`, `3ª–1ª` y `2ª–1ª`), tocando celdas vacías para agregar notas o arrastrando puntos para reubicarlos. Incluye identificación armónica en vivo (tríadas, cuatríadas y acordes extendidos como `7#9`, `7#5`, `7b5`, `7sus2`, `m11`, `m4`, `add4`, `13`), opción de renombrar el acorde en la canción al guardar, vista previa SVG inmediata y restauración a la figura general de Fogata sin modificar el catálogo global ni otras canciones. Disponible en Fogata Gratis y Pro.
   * **Transposición segura:** Al transponer temporalmente una canción (`semitonos != 0`), se muestra la figura estándar del acorde resultante sin aplicar figuras personalizadas de otra tonalidad y conservando intacta la configuración original. Totalmente compatible con notación `C ↔ Do`.
 * **Entrena tu oído (Entrenamiento Auditivo para Guitarra):**
   * Módulo dedicado para guitarristas basado en el principio: *«El objetivo de Fogata es ayudarte a necesitar cada vez menos Fogata mientras tocas»*.
@@ -114,7 +114,7 @@ Funcionalidades operativas y verificadas en la suite de pruebas y en producción
 * **Frontend:** HTML5 semántico, CSS vanilla (diseño responsive, dark mode nativo, glassmorphism sutil, tipografía Inter/monoespaciada) y JavaScript en ES5 nativo. Cero dependencias de npm, frameworks pesados (React/Vue) o empaquetadores (Webpack/Vite).
 * **Base de Datos:** SQLite con configuración de alta concurrencia (`timeout=20`), transacciones atómicas `with transaction.atomic():` y actualizaciones condicionales atómicas con expresiones `F()`. Preparado para migración transparente a PostgreSQL.
 * **Servidor Web y WSGI:** Apache 2.4 con Phusion Passenger en entorno compartido HostGator (`passenger_wsgi.py`).
-* **PWA:** Web App Manifest (`/manifest.webmanifest`) y Service Worker (`/sw.js`) con soporte de instalación en pantalla de inicio.
+* **PWA:** Web App Manifest (`/manifest.webmanifest`) y Service Worker (`/sw.js`) con estrategia *Network-First* para activos estáticos y soporte de instalación en pantalla de inicio.
 
 ---
 
@@ -124,13 +124,13 @@ Funcionalidades operativas y verificadas en la suite de pruebas y en producción
 FOGATA/
 ├── apps/
 │   ├── canciones/             # Motor musical, parser de acordes, transposición, diagramas SVG y atril
-│   │   ├── diagramas.py       # Generador procedural de diagramas SVG de guitarra
+│   │   ├── diagramas.py       # Generador SVG con nombres de notas, detector armónico y validación de figuras/cejillas
 │   │   ├── forms.py           # Formulario de creación/edición con sanitización automática
 │   │   ├── impresion.py       # Agrupación musical, heurística A4 y figuras para impresión en atril
 │   │   ├── models.py          # Modelos Cancion (contenido íntegro) y FiguraAcordeCancion (figuras por canción)
 │   │   ├── parser.py          # Detección formal de acordes, compensación espacial y transposición
-│   │   ├── tests.py           # Suite exhaustiva de pruebas unitarias y musicales (96 tests)
-│   │   └── views.py           # CRUD de repertorio, atril /tocar/ y edición rápida de acordes
+│   │   ├── tests.py           # Suite exhaustiva de pruebas unitarias y musicales (99 tests)
+│   │   └── views.py           # CRUD de repertorio, atril /tocar/, impresión /imprimir/, figuras y edición de acordes
 │   │
 │   ├── core/                  # Autenticación, perfiles, planes freemium, middleware y PWA
 │   │   ├── backends.py        # Autenticación por correo normalizado
@@ -410,11 +410,11 @@ source .venv/bin/activate
 # 1. Comprobación de configuración Django
 python manage.py check
 
-# 2. Ejecutar la suite completa de pruebas unitarias e integración (252 tests)
+# 2. Ejecutar la suite completa de pruebas unitarias e integración (253 tests)
 python manage.py test
 
 # 3. Ejecutar pruebas de módulos específicos
-python manage.py test apps.canciones      # Motor musical, parser, diagramas, figuras e impresión (98 tests)
+python manage.py test apps.canciones      # Motor musical, parser, diagramas, figuras e impresión (99 tests)
 python manage.py test apps.entrenamiento  # Entrena tu oído, notas, acordes, Pro (21 tests)
 python manage.py test apps.pagos          # Pasarela Flow, webhooks, reconciliación (30 tests)
 python manage.py test apps.core           # Autenticación, planes, límites, login (37 tests)

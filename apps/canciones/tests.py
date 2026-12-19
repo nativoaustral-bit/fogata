@@ -2266,6 +2266,37 @@ class FigurasPersonalizadasCancionTest(TestCase):
         self.assertContains(res_det, 'data-cejilla="5"')
         self.assertContains(res_det, 'data-cejilla="2"')
 
+    def test_vista_rapida_flotante_acorde_hover_escritorio(self):
+        """
+        Verifica que la vista rápida flotante al pasar el mouse sobre un acorde
+        esté presente en detalle y Modo Tocar, use popover accesible, proteja
+        móvil/impresión en CSS y mantenga ES5 estricto en fogata.js.
+        """
+        self.client.force_login(self.user_a)
+
+        for url_name in ('canciones:detalle', 'canciones:tocar'):
+            res = self.client.get(reverse(url_name, args=[self.cancion_a1.pk]))
+            self.assertEqual(res.status_code, 200)
+            self.assertContains(res, 'id="acorde-hover-popover"')
+            self.assertContains(res, 'popover="manual"')
+            self.assertContains(res, 'role="tooltip"')
+
+        with open('static/js/fogata.js', 'r', encoding='utf-8') as f:
+            js = f.read()
+        self.assertIn('acorde-hover-popover', js)
+        self.assertIn('posicionarHoverPopover', js)
+        self.assertIn('ocultarHoverPopover', js)
+        self.assertIn('(hover: hover) and (pointer: fine)', js)
+        self.assertNotIn('const ', js)
+        self.assertNotIn('let ', js)
+        self.assertNotIn('=>', js)
+
+        with open('static/css/fogata.css', 'r', encoding='utf-8') as f:
+            css = f.read()
+        self.assertIn('.acorde-hover-popover', css)
+        self.assertIn('prefers-reduced-motion: no-preference', css)
+        self.assertIn('@media (hover: none), (pointer: coarse), print', css)
+
 
 class ImpresionCancionAtrilTest(TestCase):
     """
