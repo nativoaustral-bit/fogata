@@ -224,6 +224,37 @@ def tocar(request, pk):
 
 
 @login_required
+def imprimir(request, pk):
+    """
+    Vista de preparación e impresión de una canción para atril físico (A4).
+    Exclusiva para el propietario autenticado de la canción (disponible en
+    Fogata Gratis y Pro). No modifica la canción ni sus figuras personalizadas.
+    """
+    from .impresion import preparar_contexto_impresion
+
+    cancion = get_object_or_404(Cancion, pk=pk, propietario=request.user)
+    semitonos, notacion = obtener_parametros_musicales(request)
+
+    tamano = request.GET.get('tamano', 'grande').strip().lower()
+    distribucion = request.GET.get('distribucion', 'auto').strip().lower()
+    figuras_raw = request.GET.get('figuras', '0').strip().lower()
+    incluir_figuras = figuras_raw in ('1', 'true', 'si', 'on')
+
+    context = preparar_contexto_impresion(
+        cancion=cancion,
+        tamano=tamano,
+        distribucion=distribucion,
+        incluir_figuras=incluir_figuras,
+        semitonos=semitonos,
+        notacion=notacion,
+    )
+    context['modo_musico'] = True
+    response = render(request, 'canciones/imprimir.html', context)
+    response['Cache-Control'] = 'no-store, private'
+    return response
+
+
+@login_required
 def editar_acordes(request, pk):
     """
     Ficha de Canción -> Editar Acordes propia (Criterios 2, 3, 4, 5).

@@ -1,0 +1,535 @@
+/* ==========================================================================
+   FOGATA — Hoja de estilos dedicada para Impresión de Canciones en Atril (A4)
+   Separada del tema oscuro general para garantizar fondo blanco, texto negro,
+   alineación exacta de acordes y compatibilidad sólida en Chrome y Safari.
+   ========================================================================== */
+
+@page {
+  size: A4 portrait;
+  margin: 11mm 11mm 12mm 11mm;
+}
+
+/* --------------------------------------------------------------------------
+   1. Pantalla de preparación (solo visible en pantalla, oculta al imprimir)
+   -------------------------------------------------------------------------- */
+
+.print-page-wrapper {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 18px 16px 48px;
+}
+
+.print-prep-ui {
+  margin-bottom: 24px;
+}
+
+.print-prep-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.print-prep-heading {
+  margin: 0;
+  font-size: 1.45rem;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.25;
+}
+
+.print-prep-songname {
+  margin: 4px 0 0;
+  font-size: 1rem;
+  color: var(--color-flame, #ff9800);
+  font-weight: 600;
+}
+
+.print-prep-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.print-controls-card {
+  background: #161616;
+  border: 1px solid #2c2c2c;
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 14px;
+}
+
+.print-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px 18px;
+  align-items: end;
+}
+
+.print-control-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.print-control-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #b5b5b5;
+}
+
+.print-segmented {
+  display: inline-flex;
+  border: 1px solid #333333;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #101010;
+}
+
+.print-seg-opt {
+  flex: 1;
+  text-align: center;
+  padding: 8px 10px;
+  min-height: 40px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #cccccc;
+  text-decoration: none;
+  border-right: 1px solid #2a2a2a;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.print-seg-opt:last-child {
+  border-right: none;
+}
+
+.print-seg-opt:hover,
+.print-seg-opt:focus {
+  background: #222222;
+  color: #ffffff;
+}
+
+.print-seg-opt.active {
+  background: #ff9800;
+  color: #000000;
+  font-weight: 700;
+}
+
+.print-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #262626;
+}
+
+.print-checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: #f0f0f0;
+  cursor: pointer;
+  min-height: 40px;
+}
+
+.print-checkbox-label input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  accent-color: #ff9800;
+  cursor: pointer;
+}
+
+.print-musical-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.print-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.84rem;
+  color: #c7c7c7;
+  background: #121212;
+  border: 1px solid #262626;
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+}
+
+.print-status-pill {
+  font-weight: 700;
+  color: #ffb74d;
+}
+
+.print-notice {
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 0.86rem;
+  line-height: 1.45;
+  margin-bottom: 12px;
+}
+
+.print-notice-warning {
+  background: #2a1f0e;
+  border: 1px solid #d97706;
+  color: #fde68a;
+}
+
+.print-notice-info {
+  background: #16202a;
+  border: 1px solid #334155;
+  color: #cbd5e1;
+}
+
+.print-preview-caption {
+  font-size: 0.8rem;
+  color: #9e9e9e;
+  margin: 0 0 8px 0;
+  text-align: center;
+}
+
+/* --------------------------------------------------------------------------
+   2. Hoja imprimible (vista previa fiel en pantalla + documento final A4)
+   -------------------------------------------------------------------------- */
+
+.print-sheet-scroller {
+  overflow-x: auto;
+  padding-bottom: 8px;
+}
+
+.print-sheet {
+  background: #ffffff;
+  color: #000000;
+  width: 100%;
+  max-width: 210mm;
+  min-height: 260mm;
+  margin: 0 auto;
+  padding: 11mm 11mm 12mm 11mm;
+  box-sizing: border-box;
+  border-radius: 4px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+/* Encabezado compacto de repertorio */
+.print-doc-header {
+  border-bottom: 1.2pt solid #000000;
+  padding-bottom: 2.5mm;
+  margin-bottom: 4mm;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.print-doc-title {
+  margin: 0;
+  font-size: 18pt;
+  font-weight: 800;
+  color: #000000;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+
+.print-doc-meta {
+  margin-top: 1.5mm;
+  font-size: 10.5pt;
+  color: #222222;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2mm 6mm;
+  line-height: 1.25;
+}
+
+.print-doc-meta-item {
+  font-weight: 600;
+}
+
+/* Bloque opcional de figuras de acordes */
+.print-figures-block {
+  border-bottom: 0.6pt solid #999999;
+  padding-bottom: 3mm;
+  margin-bottom: 4.5mm;
+  break-inside: avoid;
+  page-break-inside: avoid;
+  -webkit-column-break-inside: avoid;
+}
+
+.print-figures-title {
+  margin: 0 0 2mm 0;
+  font-size: 9pt;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #333333;
+}
+
+.print-figures-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2.5mm 3.5mm;
+  align-items: flex-start;
+}
+
+.print-figure-card {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.print-figure-card svg {
+  width: 24mm;
+  height: auto;
+  display: block;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* Cuerpo musical: monoespaciado exacto para preservar alineación de acordes */
+.print-body {
+  display: block;
+  font-family: "SFMono-Regular", "Menlo", "Consolas", "Liberation Mono", "DejaVu Sans Mono", monospace;
+  color: #000000;
+  font-variant-ligatures: none;
+}
+
+.print-sheet.print-size-14 .print-body {
+  font-size: 14pt;
+}
+
+.print-sheet.print-size-16 .print-body {
+  font-size: 16pt;
+}
+
+.print-sheet.print-size-18 .print-body {
+  font-size: 18pt;
+}
+
+/* Columnas */
+.print-body.print-cols-2 {
+  column-count: 2;
+  -webkit-column-count: 2;
+  column-gap: 8mm;
+  -webkit-column-gap: 8mm;
+  column-rule: 0.4pt solid #cccccc;
+  -webkit-column-rule: 0.4pt solid #cccccc;
+}
+
+/* Estrofas y unidades musicales indivisibles */
+.print-stanza {
+  display: block;
+  margin-bottom: 0.85em;
+  break-inside: avoid;
+  page-break-inside: avoid;
+  -webkit-column-break-inside: avoid;
+}
+
+.print-stanza.print-stanza-larga {
+  break-inside: auto;
+  page-break-inside: auto;
+  -webkit-column-break-inside: auto;
+}
+
+.print-body.print-compact .print-stanza {
+  margin-bottom: 0.55em;
+}
+
+.print-section-hdr {
+  display: block;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 0.78em;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #000000;
+  margin: 0 0 0.25em 0;
+  padding-bottom: 0.08em;
+  border-bottom: 0.75pt solid #444444;
+  break-after: avoid;
+  page-break-after: avoid;
+  -webkit-column-break-after: avoid;
+}
+
+.print-section-hdr .seccion-musical {
+  color: #000000;
+  font-weight: 800;
+}
+
+.print-pair {
+  display: block;
+  margin-bottom: 0.24em;
+  break-inside: avoid;
+  page-break-inside: avoid;
+  -webkit-column-break-inside: avoid;
+}
+
+.print-body.print-compact .print-pair {
+  margin-bottom: 0.14em;
+}
+
+.print-line {
+  display: block;
+  margin: 0;
+  padding: 0;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+  tab-size: 4;
+}
+
+.print-line-acordes {
+  font-weight: 800;
+  color: #000000;
+  line-height: 1.18;
+  letter-spacing: 0;
+}
+
+.print-line-letra {
+  font-weight: 400;
+  color: #111111;
+  line-height: 1.32;
+}
+
+.print-body.print-compact .print-line-acordes {
+  line-height: 1.12;
+}
+
+.print-body.print-compact .print-line-letra {
+  line-height: 1.22;
+}
+
+.print-line-acordes .acorde,
+.print-line-embebida .acorde {
+  font-weight: 800;
+  color: #000000 !important;
+  background: transparent !important;
+}
+
+.print-line-tab {
+  font-size: 0.8em;
+  line-height: 1.15;
+  color: #222222;
+}
+
+.print-empty-song {
+  color: #444444;
+  font-style: italic;
+  font-family: sans-serif;
+  font-size: 12pt;
+}
+
+/* Ajuste responsivo de pantalla móvil para vista previa */
+@media screen and (max-width: 640px) {
+  .print-sheet {
+    padding: 16px 14px;
+    min-height: auto;
+  }
+
+  .print-sheet.print-size-14 .print-body {
+    font-size: 11.5pt;
+  }
+
+  .print-sheet.print-size-16 .print-body {
+    font-size: 13pt;
+  }
+
+  .print-sheet.print-size-18 .print-body {
+    font-size: 14.5pt;
+  }
+
+  .print-body.print-cols-2 {
+    column-count: 1;
+    -webkit-column-count: 1;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   3. Reglas estrictas de impresión (@media print) — Chrome y Safari
+   -------------------------------------------------------------------------- */
+
+@media print {
+  .site-header,
+  .site-footer,
+  #indicador-sin-conexion,
+  .print-prep-ui,
+  .no-print,
+  .alert {
+    display: none !important;
+  }
+
+  html,
+  body,
+  .app-wrapper,
+  .main-content,
+  .print-page-wrapper,
+  .print-sheet-scroller {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  .print-sheet {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  /* Restablecer exactamente 14 / 16 / 18 pt y columnas elegidas al imprimir desde móvil */
+  .print-sheet.print-size-14 .print-body {
+    font-size: 14pt !important;
+  }
+
+  .print-sheet.print-size-16 .print-body {
+    font-size: 16pt !important;
+  }
+
+  .print-sheet.print-size-18 .print-body {
+    font-size: 18pt !important;
+  }
+
+  .print-body.print-cols-2 {
+    column-count: 2 !important;
+    -webkit-column-count: 2 !important;
+    column-gap: 8mm !important;
+    -webkit-column-gap: 8mm !important;
+  }
+
+  .print-figure-card svg {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}

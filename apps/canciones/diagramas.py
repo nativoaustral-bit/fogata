@@ -465,13 +465,14 @@ def generar_svg_acorde(
     ancho: int = 180,
     alto: int = 220,
     notacion: str = 'american',
-    usar_bemoles: bool = False
+    usar_bemoles: bool = False,
+    tema: str = 'oscuro'
 ) -> str:
     """
     Genera un diagrama de guitarra vectorial puro en SVG.
     - Utiliza <circle> para cuerdas abiertas y pares de <line> para cuerdas muteadas (Criterio 12).
     - Incluye role="img" y <title> accesible sanitizado (Criterio 13).
-    - Diseñado para tema oscuro de atril (#1c1c1c / #ff9800).
+    - Soporta tema 'oscuro' (atril digital) y tema 'impresion' (alto contraste negro sobre blanco).
     """
     # Geometría del diapasón
     # ViewBox: 0 0 160 200
@@ -484,6 +485,33 @@ def generar_svg_acorde(
     margin_x = 30
     string_spacing = 20 # 6 cuerdas -> ancho rejilla = 5 * 20 = 100px (x de 30 a 130)
 
+    if tema == 'impresion':
+        color_titulo = '#000000'
+        color_fret_lbl = '#111111'
+        color_x = '#222222'
+        color_open = '#000000'
+        color_nut = '#000000'
+        color_top_fret = '#333333'
+        color_fret = '#555555'
+        color_string = '#333333'
+        color_barre = '#222222'
+        color_dot_fill = '#ffffff'
+        color_dot_stroke = '#000000'
+        color_dot_text = '#000000'
+    else:
+        color_titulo = '#ff9800'
+        color_fret_lbl = '#ffb74d'
+        color_x = '#888888'
+        color_open = '#cccccc'
+        color_nut = '#e0e0e0'
+        color_top_fret = '#666666'
+        color_fret = '#444444'
+        color_string = '#555555'
+        color_barre = '#ff9800'
+        color_dot_fill = '#ffffff'
+        color_dot_stroke = '#ff9800'
+        color_dot_text = '#000000'
+
     nombre_escapado = escape(nombre_mostrar)
     title_accesible = escape(f"Diagrama de acorde {nombre_mostrar}")
 
@@ -493,7 +521,7 @@ def generar_svg_acorde(
         f'aria-label="{title_accesible}">',
         f'<title>{title_accesible}</title>',
         # Nombre del acorde en la cabecera
-        f'<text x="{vb_w // 2}" y="32" text-anchor="middle" fill="#ff9800" '
+        f'<text x="{vb_w // 2}" y="32" text-anchor="middle" fill="{color_titulo}" '
         f'font-family="monospace, monospace" font-size="22" font-weight="700">{nombre_escapado}</text>'
     ]
 
@@ -504,7 +532,7 @@ def generar_svg_acorde(
         fret_label = f"{base_fret}fr"
         partes.append(
             f'<text x="{margin_x - 10}" y="{top_y + (fret_height // 2) + 5}" '
-            f'text-anchor="end" fill="#ffb74d" font-family="sans-serif" font-size="12" '
+            f'text-anchor="end" fill="{color_fret_lbl}" font-family="sans-serif" font-size="12" '
             f'font-weight="bold">{fret_label}</text>'
         )
 
@@ -519,17 +547,17 @@ def generar_svg_acorde(
             d = 4.5
             partes.append(
                 f'<line x1="{x - d}" y1="{marker_y - d}" x2="{x + d}" y2="{marker_y + d}" '
-                f'stroke="#888888" stroke-width="2" stroke-linecap="round" />'
+                f'stroke="{color_x}" stroke-width="2" stroke-linecap="round" />'
             )
             partes.append(
                 f'<line x1="{x - d}" y1="{marker_y + d}" x2="{x + d}" y2="{marker_y - d}" '
-                f'stroke="#888888" stroke-width="2" stroke-linecap="round" />'
+                f'stroke="{color_x}" stroke-width="2" stroke-linecap="round" />'
             )
         elif traste == 0:
             # Cuerda abierta: círculo sin relleno
             partes.append(
                 f'<circle cx="{x}" cy="{marker_y}" r="4.5" fill="none" '
-                f'stroke="#cccccc" stroke-width="1.8" />'
+                f'stroke="{color_open}" stroke-width="1.8" />'
             )
 
     # Líneas de Trastes (Horizontales)
@@ -537,19 +565,19 @@ def generar_svg_acorde(
     if base_fret == 1:
         partes.append(
             f'<line x1="{margin_x - 1}" y1="{top_y}" x2="{margin_x + (5 * string_spacing) + 1}" '
-            f'y2="{top_y}" stroke="#e0e0e0" stroke-width="4.5" stroke-linecap="square" />'
+            f'y2="{top_y}" stroke="{color_nut}" stroke-width="4.5" stroke-linecap="square" />'
         )
     else:
         partes.append(
             f'<line x1="{margin_x}" y1="{top_y}" x2="{margin_x + (5 * string_spacing)}" '
-            f'y2="{top_y}" stroke="#666666" stroke-width="1.8" />'
+            f'y2="{top_y}" stroke="{color_top_fret}" stroke-width="1.8" />'
         )
 
     for f_idx in range(1, num_frets + 1):
         fy = top_y + (f_idx * fret_height)
         partes.append(
             f'<line x1="{margin_x}" y1="{fy}" x2="{margin_x + (5 * string_spacing)}" '
-            f'y2="{fy}" stroke="#444444" stroke-width="1.2" />'
+            f'y2="{fy}" stroke="{color_fret}" stroke-width="1.2" />'
         )
 
     # Líneas de Cuerdas (Verticales: 6ª cuerda a la izquierda, 1ª cuerda a la derecha)
@@ -559,7 +587,7 @@ def generar_svg_acorde(
         sw = 1.6 if c_idx < 2 else (1.3 if c_idx < 4 else 1.0)
         partes.append(
             f'<line x1="{cx}" y1="{top_y}" x2="{cx}" y2="{bottom_y}" '
-            f'stroke="#555555" stroke-width="{sw}" />'
+            f'stroke="{color_string}" stroke-width="{sw}" />'
         )
 
     # Cejilla (Barre)
@@ -576,7 +604,7 @@ def generar_svg_acorde(
             barre_w = abs(bx2 - bx1) + 8
             partes.append(
                 f'<rect x="{x_min}" y="{barre_y - 5.5}" width="{barre_w}" height="11" '
-                f'rx="5.5" ry="5.5" fill="#ff9800" opacity="0.9" />'
+                f'rx="5.5" ry="5.5" fill="{color_barre}" opacity="0.9" />'
             )
 
     # Puntos de Digitación (Círculos con el nombre de la nota que suena en cada posición)
@@ -587,8 +615,8 @@ def generar_svg_acorde(
                 dot_x = margin_x + (cuerda_idx * string_spacing)
                 dot_y = top_y + ((rel_fret - 1) * fret_height) + (fret_height // 2)
                 partes.append(
-                    f'<circle cx="{dot_x}" cy="{dot_y}" r="8" fill="#ffffff" '
-                    f'stroke="#ff9800" stroke-width="2" />'
+                    f'<circle cx="{dot_x}" cy="{dot_y}" r="8" fill="{color_dot_fill}" '
+                    f'stroke="{color_dot_stroke}" stroke-width="2" />'
                 )
 
                 pitch_nota = (CUERDAS_AFINACION_ESTANDAR[cuerda_idx] + traste) % 12
@@ -612,7 +640,7 @@ def generar_svg_acorde(
 
                 partes.append(
                     f'<text x="{dot_x}" y="{dot_y + y_off:.1f}" text-anchor="middle" '
-                    f'fill="#000000" font-family="sans-serif" font-size="{font_sz}" '
+                    f'fill="{color_dot_text}" font-family="sans-serif" font-size="{font_sz}" '
                     f'font-weight="bold">{escape(nota_label)}</text>'
                 )
 

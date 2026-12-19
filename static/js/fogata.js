@@ -833,6 +833,13 @@
       if (btnToggleNotacion) {
         btnToggleNotacion.href = '?semitonos=' + semitonos + '&notacion=' + notacionAlterna + posParam;
       }
+      var btnImprimirAtril = document.getElementById('btn-imprimir-desde-atril');
+      if (btnImprimirAtril) {
+        var baseImp = btnImprimirAtril.getAttribute('data-base-url') || '';
+        if (baseImp) {
+          btnImprimirAtril.href = baseImp + '?semitonos=' + semitonos + '&notacion=' + notacion;
+        }
+      }
     }
 
     // Interceptar clics para actualización instantánea sin recarga de página (Criterio 13)

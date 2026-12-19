@@ -2098,6 +2098,295 @@ class FigurasPersonalizadasCancionTest(TestCase):
         self.assertIn('>Mi</text>', info_lat['svg'])
 
 
+class ImpresionCancionAtrilTest(TestCase):
+    """
+    Suite integral para la funcionalidad «Imprimir canción» para atril (A4):
+    canciones cortas, extensas, líneas largas, acordes complejos/slash,
+    figuras personalizadas y ausentes, transposición, notación C/Do,
+    tamaños 14/16/18 pt, 1 y 2 columnas, CSS @media print y seguridad.
+    """
+
+    def setUp(self):
+        from apps.canciones.models import FiguraAcordeCancion
+
+        self.FiguraAcordeCancion = FiguraAcordeCancion
+        self.user_a = User.objects.create_user(
+            username='atril_a@fogata.app',
+            email='atril_a@fogata.app',
+            password='password123'
+        )
+        self.user_b = User.objects.create_user(
+            username='atril_b@fogata.app',
+            email='atril_b@fogata.app',
+            password='password123'
+        )
+        self.cancion_corta = Cancion.objects.create(
+            propietario=self.user_a,
+            titulo="Paloma de Prueba",
+            artista="Silvio",
+            tonalidad="Am",
+            capo=2,
+            contenido=(
+                "[Estrofa 1]\n"
+                "Am           E\n"
+                "Junto a tu cuello de porcelana,\n"
+                "C            D/F#        G\n"
+                "quién lo posara sobre tu cama.\n\n"
+                "[Estrofa 2]\n"
+                "Bdim7        E7/9b       A7\n"
+                "yo me durmiera, paloma mía.\n"
+                "Dm           Lam4        Am\n"
+                "Si me quisieras, cuánto querría."
+            )
+        )
+
+        # Canción extensa con muchas estrofas cortas (apta para 2 columnas automáticas)
+        estrofas_ext = []
+        for idx in range(1, 16):
+            estrofas_ext.append(
+                f"[Estrofa {idx}]\n"
+                f"C         G\n"
+                f"Verso corto número {idx}\n"
+                f"Am        F\n"
+                f"Segunda línea verso {idx}"
+            )
+        self.cancion_extensa = Cancion.objects.create(
+            propietario=self.user_a,
+            titulo="Canción Extensa de Fogata",
+            artista="Autor Extenso",
+            tonalidad="C",
+            contenido="\n\n".join(estrofas_ext)
+        )
+
+        # Canción extensa con líneas muy largas (debe priorizar legibilidad en 1 columna)
+        estrofas_largas = []
+        for idx in range(1, 14):
+            estrofas_largas.append(
+                f"G                         D/F#                      Em\n"
+                f"Esta es una línea musical especialmente larga para probar el límite número {idx}\n"
+                f"C                         G                         D\n"
+                f"Otra línea extensa que no debe partirse mal ni recortarse al imprimir {idx}"
+            )
+        self.cancion_lineas_largas = Cancion.objects.create(
+            propietario=self.user_a,
+            titulo="Canción de Líneas Largas",
+            contenido="\n\n".join(estrofas_largas)
+        )
+
+    def test_boton_imprimir_en_detalle_y_vista_preparacion_defaults(self):
+        """
+        Verifica botón «Imprimir canción» en detalle, valores predeterminados
+        (16 pt, distribución automática, figuras desactivadas), encabezado limpio
+        sin datos personales del usuario y pares indivisibles acordes+letra.
+        """
+        self.client.force_login(self.user_a)
+
+        res_det = self.client.get(reverse('canciones:detalle', args=[self.cancion_corta.pk]))
+        self.assertEqual(res_det.status_code, 200)
+        self.assertContains(res_det, 'Imprimir canción')
+        self.assertContains(res_det, reverse('canciones:imprimir', args=[self.cancion_corta.pk]))
+
+        url_imp = reverse('canciones:imprimir', args=[self.cancion_corta.pk])
+        res = self.client.get(url_imp)
+        self.assertEqual(res.status_code, 200)
+        self.assertIn('no-store', res['Cache-Control'])
+        self.assertIn('private', res['Cache-Control'])
+        self.assertContains(res, 'Preparar impresión')
+        self.assertContains(res, 'print-size-16')
+        self.assertContains(res, 'print-cols-1')
+        self.assertContains(res, 'Paloma de Prueba')
+        self.assertContains(res, 'Silvio')
+        self.assertContains(res, 'Tono: Am')
+        self.assertContains(res, 'Capo: Traste 2')
+        self.assertContains(res, 'window.print()')
+        self.assertContains(res, 'print-pair')
+        self.assertContains(res, 'D/F#')
+        self.assertContains(res, 'E7/9b')
+        self.assertContains(res, 'Bdim7')
+        # Figuras desactivadas por defecto
+        self.assertNotContains(res, 'class="print-figures-block"')
+        # No exponer datos personales del usuario en la hoja
+        self.assertNotContains(res, 'atril_a@fogata.app')
+
+    def test_tamanos_14_16_18_y_distribuciones_y_canciones_extensas(self):
+        """
+        Verifica opciones de 14, 16 y 18 pt, distribución 1col / 2col / auto,
+        y que canciones extensas nunca recorten texto ni bajen de 14 pt.
+        """
+        self.client.force_login(self.user_a)
+
+        # Tamaños explícitos
+        for key, pt in [('normal', 14), ('grande', 16), ('extra', 18)]:
+            res = self.client.get(
+                reverse('canciones:imprimir', args=[self.cancion_corta.pk]),
+                {'tamano': key}
+            )
+            self.assertEqual(res.status_code, 200)
+            self.assertContains(res, f'print-size-{pt}')
+
+        # Canción extensa con líneas cortas -> automática selecciona 2 columnas
+        res_ext = self.client.get(
+            reverse('canciones:imprimir', args=[self.cancion_extensa.pk]),
+            {'tamano': 'grande', 'distribucion': 'auto'}
+        )
+        self.assertEqual(res_ext.status_code, 200)
+        self.assertContains(res_ext, 'print-cols-2')
+        # Ninguna estrofa recortada
+        self.assertContains(res_ext, 'Verso corto número 1')
+        self.assertContains(res_ext, 'Segunda línea verso 15')
+
+        # Canción extensa con líneas largas -> automática prioriza legibilidad (1 columna) y advierte si supera 2 páginas
+        res_largas = self.client.get(
+            reverse('canciones:imprimir', args=[self.cancion_lineas_largas.pk]),
+            {'tamano': 'extra', 'distribucion': 'auto'}
+        )
+        self.assertEqual(res_largas.status_code, 200)
+        self.assertContains(res_largas, 'print-cols-1')
+        self.assertContains(res_largas, 'No reducimos la letra por debajo de 14 pt')
+        self.assertContains(res_largas, 'límite número 13')
+
+        # Si el usuario fuerza 2 columnas con líneas largas, se respeta y muestra aviso
+        res_2col = self.client.get(
+            reverse('canciones:imprimir', args=[self.cancion_lineas_largas.pk]),
+            {'tamano': 'grande', 'distribucion': '2col'}
+        )
+        self.assertEqual(res_2col.status_code, 200)
+        self.assertContains(res_2col, 'print-cols-2')
+        self.assertContains(res_2col, 'Algunas líneas de esta canción son largas para dos columnas')
+
+    def test_figuras_personalizadas_deduplicacion_y_acordes_sin_figura(self):
+        """
+        Al activar figuras:
+        1. Usa la figura personalizada de la canción (prioridad 1).
+        2. Usa el catálogo general para los demás (prioridad 2).
+        3. No inventa digitación para acordes inexistentes (Lam4) y avisa solo en pantalla.
+        4. Muestra cada acorde una sola vez aunque aparezca repetido.
+        5. Renderiza SVGs en tema de impresión (negro sobre blanco).
+        """
+        self.FiguraAcordeCancion.objects.create(
+            cancion=self.cancion_corta,
+            pitch_raiz=7,  # G personalizado en traste 3
+            modificador='',
+            bajo_pitch=-1,
+            base_fret=3,
+            trastes=[3, 5, 5, 4, 3, 3]
+        )
+        self.client.force_login(self.user_a)
+
+        res = self.client.get(
+            reverse('canciones:imprimir', args=[self.cancion_corta.pk]),
+            {'figuras': '1'}
+        )
+        self.assertEqual(res.status_code, 200)
+        html = res.content.decode('utf-8')
+        self.assertIn('class="print-figures-block"', html)
+        # Figura personalizada de G en traste 3 presente
+        self.assertIn('3fr', html)
+        # Tema de impresión negro sobre blanco (no naranja de pantalla oscura)
+        self.assertIn('fill="#000000"', html)
+        # Deduplicación: Am aparece 2 veces en la canción pero solo 1 diagrama
+        self.assertEqual(html.count('<title>Diagrama de acorde Am</title>'), 1)
+        # Lam4 sin figura: no inventado, informado en aviso de pantalla
+        self.assertIn('Sin figura disponible para:', html)
+        self.assertIn('Lam4', html)
+        self.assertNotIn('Diagrama de acorde Lam4', html)
+
+    def test_transposicion_y_notacion_c_do_en_impresion_no_modifica_cancion(self):
+        """
+        En transposición temporal:
+        - Se transponen los acordes y se indica claramente en el encabezado.
+        - Se usan figuras estándar del tono resultante (NO la figura custom del tono original).
+        - NO se modifica la canción ni sus figuras personalizadas en base de datos.
+        - Respeta notación americana C y latina Do.
+        """
+        self.FiguraAcordeCancion.objects.create(
+            cancion=self.cancion_corta,
+            pitch_raiz=7,  # G en traste 3
+            modificador='',
+            bajo_pitch=-1,
+            base_fret=3,
+            trastes=[3, 5, 5, 4, 3, 3]
+        )
+        contenido_antes = self.cancion_corta.contenido
+        self.client.force_login(self.user_a)
+
+        # 1. Transposición +2 con figuras activadas -> Am pasa a Bm, G pasa a A (sin 3fr)
+        res_tr = self.client.get(
+            reverse('canciones:imprimir', args=[self.cancion_corta.pk]),
+            {'semitonos': '2', 'notacion': 'american', 'figuras': '1'}
+        )
+        self.assertEqual(res_tr.status_code, 200)
+        html_tr = res_tr.content.decode('utf-8')
+        self.assertIn('Tono: Bm (transpuesta +2 desde Am)', html_tr)
+        self.assertIn('>Bm<', html_tr)
+        self.assertNotIn('3fr', html_tr)
+
+        # 2. Notación latina Do en tono original -> conserva figura custom de Sol (3fr)
+        res_lat = self.client.get(
+            reverse('canciones:imprimir', args=[self.cancion_corta.pk]),
+            {'semitonos': '0', 'notacion': 'latin', 'figuras': '1'}
+        )
+        self.assertEqual(res_lat.status_code, 200)
+        html_lat = res_lat.content.decode('utf-8')
+        self.assertIn('>Lam<', html_lat)
+        self.assertIn('Diagrama de acorde Sol', html_lat)
+        self.assertIn('3fr', html_lat)
+
+        # Verificar que ni la canción ni la figura personalizada fueron alteradas
+        self.cancion_corta.refresh_from_db()
+        self.assertEqual(self.cancion_corta.contenido, contenido_antes)
+        fig = self.FiguraAcordeCancion.objects.get(cancion=self.cancion_corta, pitch_raiz=7)
+        self.assertEqual(fig.base_fret, 3)
+
+    def test_seguridad_permisos_y_parametros_manipulados(self):
+        """
+        Verifica:
+        - Usuario anónimo redirigido a login (302).
+        - Otro usuario autenticado bloqueado con HTTP 404 estricto.
+        - Parámetros manipulados caen a valores seguros (nunca < 14 pt ni error 500).
+        """
+        url_imp = reverse('canciones:imprimir', args=[self.cancion_corta.pk])
+
+        # Anónimo -> 302
+        res_anon = self.client.get(url_imp)
+        self.assertEqual(res_anon.status_code, 302)
+
+        # Otro usuario -> 404 estricto
+        self.client.force_login(self.user_b)
+        res_b = self.client.get(url_imp)
+        self.assertEqual(res_b.status_code, 404)
+
+        # Propietario con parámetros manipulados -> fallback seguro a 16 pt / auto / 0 semitonos
+        self.client.force_login(self.user_a)
+        res_manip = self.client.get(
+            url_imp,
+            {'tamano': '8pt', 'distribucion': '<script>', 'semitonos': '999', 'notacion': 'inventada'}
+        )
+        self.assertEqual(res_manip.status_code, 200)
+        self.assertContains(res_manip, 'print-size-16')
+        self.assertNotContains(res_manip, '<script>')
+
+    def test_hoja_estilos_impresion_reglas_criticas(self):
+        """
+        Comprueba que static/css/impresion.css incluya reglas de @page A4,
+        @media print, ocultamiento de navegación/botones y protección de cortes.
+        """
+        with open('static/css/impresion.css', 'r', encoding='utf-8') as f:
+            css = f.read()
+
+        self.assertIn('@page', css)
+        self.assertIn('size: A4 portrait', css)
+        self.assertIn('@media print', css)
+        self.assertIn('font-size: 14pt', css)
+        self.assertIn('font-size: 16pt', css)
+        self.assertIn('font-size: 18pt', css)
+        self.assertIn('break-inside: avoid', css)
+        self.assertIn('page-break-inside: avoid', css)
+        self.assertIn('.site-header', css)
+        self.assertIn('.print-prep-ui', css)
+
+
+
 
 
 

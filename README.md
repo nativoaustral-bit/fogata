@@ -8,7 +8,7 @@ Fogata es una plataforma web y atril digital interactivo diseñado para músicos
 
 [![Django](https://img.shields.io/badge/Django-5.2%20LTS-092E20?style=flat-square&logo=django)](https://www.djangoproject.com/)
 [![Python](https://img.shields.io/badge/Python-3.12+-3776AB?style=flat-square&logo=python)](https://www.python.org/)
-[![Tests](https://img.shields.io/badge/Tests-244%20passed%20(100%25)-brightgreen?style=flat-square)](#-validación-rápida)
+[![Tests](https://img.shields.io/badge/Tests-250%20passed%20(100%25)-brightgreen?style=flat-square)](#-validación-rápida)
 [![Producción](https://img.shields.io/badge/Producción-fogata.humm.cl-success?style=flat-square)](https://fogata.humm.cl)
 
 ---
@@ -59,6 +59,11 @@ Funcionalidades operativas y verificadas en la suite de pruebas y en producción
   * Ejecución client-side instantánea (<2 ms) en el DOM y fallback server-side accesible.
 * **Notación Musical C ↔ Do:**
   * Alternancia instantánea con un clic entre notación anglosajona (`C, D, E...`) y latina (`Do, Re, Mi...`).
+* **Impresión de Canciones para Atril (A4):**
+  * Vista dedicada de preparación (`/canciones/<id>/imprimir/`) accesible desde la ficha de cada canción y Modo Tocar para Fogata Gratis y Pro (exclusiva para el propietario autenticado).
+  * Formato A4 vertical con fondo blanco, texto negro de alto contraste y hoja CSS de impresión dedicada (`static/css/impresion.css`) sin menús ni botones en papel.
+  * Tamaños legibles para atril (**14 pt**, **16 pt** predeterminado y **18 pt**, sin reducir nunca bajo 14 pt), distribución **Automática / 1 columna / 2 columnas** con estimación orientativa en 1–2 páginas y pares indivisibles acordes + letra.
+  * Bloque opcional de figuras de acordes SVG en tema de impresión respetando prioridad personalizada por canción, transposición temporal y notación `C ↔ Do`.
 * **Diagramas de Acordes SVG y Editor de Figuras por Canción:**
   * Generador procedural nativo en Python de diagramas vectoriales SVG para guitarra en afinación estándar EADGBE (cero librerías pesadas o CDNs).
   * Panel interactivo para inspeccionar la digitación de cualquier acorde pulsándolo en la ficha, en el editor de acordes, en el atril o en sesiones compartidas (solo lectura para invitados).
@@ -121,9 +126,10 @@ FOGATA/
 │   ├── canciones/             # Motor musical, parser de acordes, transposición, diagramas SVG y atril
 │   │   ├── diagramas.py       # Generador procedural de diagramas SVG de guitarra
 │   │   ├── forms.py           # Formulario de creación/edición con sanitización automática
+│   │   ├── impresion.py       # Agrupación musical, heurística A4 y figuras para impresión en atril
 │   │   ├── models.py          # Modelos Cancion (contenido íntegro) y FiguraAcordeCancion (figuras por canción)
 │   │   ├── parser.py          # Detección formal de acordes, compensación espacial y transposición
-│   │   ├── tests.py           # Suite exhaustiva de pruebas unitarias y musicales (90 tests)
+│   │   ├── tests.py           # Suite exhaustiva de pruebas unitarias y musicales (96 tests)
 │   │   └── views.py           # CRUD de repertorio, atril /tocar/ y edición rápida de acordes
 │   │
 │   ├── core/                  # Autenticación, perfiles, planes freemium, middleware y PWA
@@ -404,11 +410,11 @@ source .venv/bin/activate
 # 1. Comprobación de configuración Django
 python manage.py check
 
-# 2. Ejecutar la suite completa de pruebas unitarias e integración (244 tests)
+# 2. Ejecutar la suite completa de pruebas unitarias e integración (250 tests)
 python manage.py test
 
 # 3. Ejecutar pruebas de módulos específicos
-python manage.py test apps.canciones      # Motor musical, parser, diagramas, figuras por canción (90 tests)
+python manage.py test apps.canciones      # Motor musical, parser, diagramas, figuras e impresión (96 tests)
 python manage.py test apps.entrenamiento  # Entrena tu oído, notas, acordes, Pro (21 tests)
 python manage.py test apps.pagos          # Pasarela Flow, webhooks, reconciliación (30 tests)
 python manage.py test apps.core           # Autenticación, planes, límites, login (37 tests)

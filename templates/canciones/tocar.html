@@ -120,6 +120,13 @@
     <a href="{% url 'canciones:detalle' cancion.pk %}" class="btn btn-secondary btn-sm">
       &larr; Volver al detalle
     </a>
+    <a href="{% url 'canciones:imprimir' cancion.pk %}?semitonos={{ semitonos }}&notacion={{ notacion }}"
+       id="btn-imprimir-desde-atril"
+       data-base-url="{% url 'canciones:imprimir' cancion.pk %}"
+       class="btn btn-secondary btn-sm"
+       title="Preparar impresión con la tonalidad y notación actuales">
+      🖨️ Imprimir canción
+    </a>
     <a href="{% url 'canciones:lista' %}" class="btn btn-secondary btn-sm">
       Ir al repertorio general
     </a>

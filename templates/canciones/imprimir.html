@@ -1,0 +1,238 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Imprimir: {{ cancion.titulo }} — Fogata{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/impresion.css' %}?v=20261219">
+{% endblock %}
+
+{% block content %}
+<div class="print-page-wrapper">
+  <!-- Panel de preparación de impresión (se oculta por completo en papel) -->
+  <section class="print-prep-ui no-print" aria-label="Preparar impresión">
+    <div class="print-prep-topbar">
+      <div>
+        <h1 class="print-prep-heading">🖨️ Preparar impresión</h1>
+        <p class="print-prep-songname">
+          {{ cancion.titulo }}{% if cancion.artista %} &mdash; {{ cancion.artista }}{% endif %}
+        </p>
+      </div>
+
+      <div class="print-prep-actions">
+        <button type="button" id="btn-ejecutar-impresion" class="btn btn-primary" onclick="window.print()">
+          🖨️ Imprimir
+        </button>
+        <a href="{% url 'canciones:detalle' cancion.pk %}" class="btn btn-secondary">
+          &larr; Volver a la canción
+        </a>
+      </div>
+    </div>
+
+    <div class="print-controls-card">
+      <div class="print-controls-grid">
+        <!-- Tamaño de letra: 14 / 16 (predeterminado) / 18 pt -->
+        <div class="print-control-group">
+          <span class="print-control-label">Tamaño de letra para atril</span>
+          <div class="print-segmented" role="group" aria-label="Tamaño de letra">
+            <a href="?tamano=normal&distribucion={{ distribucion }}&figuras={% if incluir_figuras %}1{% else %}0{% endif %}&semitonos={{ semitonos }}&notacion={{ notacion }}"
+               class="print-seg-opt{% if tamano == 'normal' %} active{% endif %}">
+              Normal (14 pt)
+            </a>
+            <a href="?tamano=grande&distribucion={{ distribucion }}&figuras={% if incluir_figuras %}1{% else %}0{% endif %}&semitonos={{ semitonos }}&notacion={{ notacion }}"
+               class="print-seg-opt{% if tamano == 'grande' %} active{% endif %}">
+              Grande (16 pt)
+            </a>
+            <a href="?tamano=extra&distribucion={{ distribucion }}&figuras={% if incluir_figuras %}1{% else %}0{% endif %}&semitonos={{ semitonos }}&notacion={{ notacion }}"
+               class="print-seg-opt{% if tamano == 'extra' %} active{% endif %}">
+              Extra (18 pt)
+            </a>
+          </div>
+        </div>
+
+        <!-- Distribución: Automática / 1 columna / 2 columnas -->
+        <div class="print-control-group">
+          <span class="print-control-label">Distribución en A4</span>
+          <div class="print-segmented" role="group" aria-label="Distribución de columnas">
+            <a href="?tamano={{ tamano }}&distribucion=auto&figuras={% if incluir_figuras %}1{% else %}0{% endif %}&semitonos={{ semitonos }}&notacion={{ notacion }}"
+               class="print-seg-opt{% if distribucion == 'auto' %} active{% endif %}">
+              Automática
+            </a>
+            <a href="?tamano={{ tamano }}&distribucion=1col&figuras={% if incluir_figuras %}1{% else %}0{% endif %}&semitonos={{ semitonos }}&notacion={{ notacion }}"
+               class="print-seg-opt{% if distribucion == '1col' %} active{% endif %}">
+              Una columna
+            </a>
+            <a href="?tamano={{ tamano }}&distribucion=2col&figuras={% if incluir_figuras %}1{% else %}0{% endif %}&semitonos={{ semitonos }}&notacion={{ notacion }}"
+               class="print-seg-opt{% if distribucion == '2col' %} active{% endif %}">
+              Dos columnas
+            </a>
+          </div>
+        </div>
+
+        <!-- Notación musical C / Do -->
+        <div class="print-control-group">
+          <span class="print-control-label">Notación de acordes</span>
+          <div class="print-segmented" role="group" aria-label="Notación musical">
+            <a href="?tamano={{ tamano }}&distribucion={{ distribucion }}&figuras={% if incluir_figuras %}1{% else %}0{% endif %}&semitonos={{ semitonos }}&notacion=original"
+               class="print-seg-opt{% if notacion == 'original' %} active{% endif %}">
+              Original
+            </a>
+            <a href="?tamano={{ tamano }}&distribucion={{ distribucion }}&figuras={% if incluir_figuras %}1{% else %}0{% endif %}&semitonos={{ semitonos }}&notacion=american"
+               class="print-seg-opt{% if notacion == 'american' %} active{% endif %}">
+              C D E
+            </a>
+            <a href="?tamano={{ tamano }}&distribucion={{ distribucion }}&figuras={% if incluir_figuras %}1{% else %}0{% endif %}&semitonos={{ semitonos }}&notacion=latin"
+               class="print-seg-opt{% if notacion == 'latin' %} active{% endif %}">
+              Do Re Mi
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <!-- Figuras opcionales y transposición temporal -->
+      <div class="print-toggle-row">
+        <form method="get" action="{% url 'canciones:imprimir' cancion.pk %}" id="form-print-figuras" style="margin: 0; display: inline-flex; align-items: center; gap: 10px;">
+          <input type="hidden" name="tamano" value="{{ tamano }}">
+          <input type="hidden" name="distribucion" value="{{ distribucion }}">
+          <input type="hidden" name="semitonos" value="{{ semitonos }}">
+          <input type="hidden" name="notacion" value="{{ notacion }}">
+          <label class="print-checkbox-label" for="check-incluir-figuras">
+            <input type="checkbox"
+                   id="check-incluir-figuras"
+                   name="figuras"
+                   value="1"
+                   {% if incluir_figuras %}checked{% endif %}
+                   onchange="this.form.submit()">
+            <span>Incluir figuras de acordes</span>
+          </label>
+          <noscript>
+            <button type="submit" class="btn btn-secondary btn-sm">Aplicar</button>
+          </noscript>
+        </form>
+
+        <div class="print-musical-inline" role="group" aria-label="Transposición temporal para impresión">
+          <span class="print-control-label">Tono:</span>
+          <div class="print-segmented">
+            <a href="?tamano={{ tamano }}&distribucion={{ distribucion }}&figuras={% if incluir_figuras %}1{% else %}0{% endif %}&semitonos={{ semitonos_menos_uno }}&notacion={{ notacion }}"
+               class="print-seg-opt"
+               title="Bajar 1 semitono temporalmente">
+              &minus;&#9837;
+            </a>
+            <a href="?tamano={{ tamano }}&distribucion={{ distribucion }}&figuras={% if incluir_figuras %}1{% else %}0{% endif %}&semitonos=0&notacion={{ notacion }}"
+               class="print-seg-opt{% if semitonos == 0 %} active{% endif %}"
+               title="Volver a la tonalidad original">
+              {% if semitonos == 0 %}Original{% elif semitonos > 0 %}+{{ semitonos }}{% else %}{{ semitonos }}{% endif %}
+            </a>
+            <a href="?tamano={{ tamano }}&distribucion={{ distribucion }}&figuras={% if incluir_figuras %}1{% else %}0{% endif %}&semitonos={{ semitonos_mas_uno }}&notacion={{ notacion }}"
+               class="print-seg-opt"
+               title="Subir 1 semitono temporalmente">
+              &#9839;&#43;
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Resumen de distribución y advertencias honestas -->
+    <div class="print-status-bar">
+      <span>{{ motivo_auto }} &bull; {{ tamano_pt }} pt</span>
+      <span class="print-status-pill">
+        Estimación aproximada: ~{{ paginas_estimadas }} {% if paginas_estimadas == 1 %}página{% else %}páginas{% endif %} A4
+      </span>
+    </div>
+
+    {% if advertencia_paginas %}
+      <div class="print-notice print-notice-warning" role="alert">
+        ⚠️ {{ advertencia_paginas }}
+      </div>
+    {% endif %}
+
+    {% if advertencia_lineas_largas %}
+      <div class="print-notice print-notice-warning" role="status">
+        ⚠️ {{ advertencia_lineas_largas }}
+      </div>
+    {% endif %}
+
+    {% if es_transpuesto %}
+      <div class="print-notice print-notice-info" role="status">
+        ℹ️ Estás preparando una versión transpuesta temporalmente (no modifica tu canción). Las figuras de acordes usan el catálogo estándar del tono resultante y tus figuras personalizadas originales permanecen intactas.
+      </div>
+    {% endif %}
+
+    {% if incluir_figuras and acordes_sin_figura %}
+      <div class="print-notice print-notice-info" role="status">
+        ℹ️ Sin figura disponible para: <strong>{{ acordes_sin_figura|join:", " }}</strong> (no se inventan digitaciones; puedes crearlas desde la ficha de la canción).
+      </div>
+    {% endif %}
+
+    <p class="print-preview-caption">
+      Vista previa aproximada de la hoja A4. Confirma el corte final de páginas en el cuadro de impresión de tu navegador (o usa «Guardar como PDF»).
+    </p>
+  </section>
+
+  <!-- Hoja imprimible A4 -->
+  <div class="print-sheet-scroller">
+    <article class="print-sheet print-size-{{ tamano_pt }}" aria-label="Documento imprimible de {{ cancion.titulo }}">
+      <header class="print-doc-header">
+        <h2 class="print-doc-title">{{ cancion.titulo }}</h2>
+        {% if cancion.artista or texto_tono or cancion.capo > 0 or mostrar_afinacion %}
+          <div class="print-doc-meta">
+            {% if cancion.artista %}
+              <span class="print-doc-meta-item">{{ cancion.artista }}</span>
+            {% endif %}
+            {% if texto_tono %}
+              <span class="print-doc-meta-item">{{ texto_tono }}</span>
+            {% endif %}
+            {% if cancion.capo > 0 %}
+              <span class="print-doc-meta-item">Capo: Traste {{ cancion.capo }}</span>
+            {% endif %}
+            {% if mostrar_afinacion %}
+              <span class="print-doc-meta-item">Afinación: {{ cancion.afinacion }}</span>
+            {% endif %}
+          </div>
+        {% endif %}
+      </header>
+
+      {% if incluir_figuras and figuras_svg %}
+        <section class="print-figures-block" aria-label="Figuras de acordes">
+          <h3 class="print-figures-title">Acordes</h3>
+          <div class="print-figures-grid">
+            {% for fig in figuras_svg %}
+              <div class="print-figure-card">{{ fig.svg|safe }}</div>
+            {% endfor %}
+          </div>
+        </section>
+      {% endif %}
+
+      <div class="print-body print-cols-{{ columnas_efectivas }}{% if espaciado_compacto %} print-compact{% endif %}">
+        {% if estrofas %}
+          {% for estrofa in estrofas %}
+            <section class="print-stanza{% if estrofa.es_larga %} print-stanza-larga{% endif %}">
+              {% for el in estrofa.elementos %}
+                {% if el.tipo == 'seccion' %}
+                  <div class="print-section-hdr">{{ el.html_primario }}</div>
+                {% elif el.tipo == 'par' %}
+                  <div class="print-pair">
+                    <div class="print-line print-line-acordes">{{ el.html_primario }}</div>
+                    <div class="print-line print-line-letra">{{ el.html_secundario }}</div>
+                  </div>
+                {% elif el.tipo == 'acordes_solo' %}
+                  <div class="print-line print-line-acordes">{{ el.html_primario }}</div>
+                {% elif el.tipo == 'embebida' %}
+                  <div class="print-line print-line-letra print-line-embebida">{{ el.html_primario }}</div>
+                {% elif el.tipo == 'tablatura' %}
+                  <div class="print-line print-line-tab">{{ el.html_primario }}</div>
+                {% else %}
+                  <div class="print-line print-line-letra">{{ el.html_primario }}</div>
+                {% endif %}
+              {% endfor %}
+            </section>
+          {% endfor %}
+        {% else %}
+          <p class="print-empty-song">Esta canción no tiene letra ni acordes registrados.</p>
+        {% endif %}
+      </div>
+    </article>
+  </div>
+</div>
+{% endblock %}
